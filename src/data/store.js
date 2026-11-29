@@ -7,7 +7,7 @@
 //   (localStorage) with demo patients, so the app still works.
 // ---------------------------------------------------------------------------
 
-import { seedPatients, seedAppointments, seedCollections } from './seed.js';
+import { seedPatients, seedAppointments, seedCollections, seedOtherDays, seedCosts, seedInvoices } from './seed.js';
 
 // ---------- Mode detection ----------
 let modePromise = null;
@@ -31,12 +31,16 @@ export function detectMode(force = false) {
     .then((r) => (r.ok ? r.json() : Promise.reject()))
     .then((h) => {
       const mode = h.configured ? 'database' : 'demo';
-      setStatus({ mode, auth: h.auth, loggedIn: h.loggedIn, db: h.db, maxUpload: h.maxUpload });
+      setStatus({ mode, auth: h.auth, loggedIn: h.loggedIn, db: h.db, maxUpload: h.maxUpload, demoDb: h.demoDb });
       return mode;
     })
     .catch(() => {
-      setStatus({ mode: 'demo', auth: false, loggedIn: true, db: '' });
-      return 'demo';
+      // Demo mode only on your own computer. On the live site a broken server
+      // must show an error, not quietly save patients in the browser.
+      const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+      const mode = local ? 'demo' : 'offline';
+      setStatus({ mode, auth: false, loggedIn: local, db: '' });
+      return mode;
     });
   return modePromise;
 }
@@ -108,11 +112,20 @@ function load() {
       return db;
     }
   } catch {}
+  const dayFrom = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString('en-CA');
   const db = {
     patients: seedPatients,
-    appointments: seedAppointments.map((a) => ({ ...a, date: today() })),
+    appointments: [
+      ...seedAppointments.map((a) => ({ ...a, date: today() })),
+      ...seedOtherDays.map(({ day, ...a }) => ({ ...a, date: dayFrom(day) })),
+    ],
     collections: seedCollections,
-    nextId: 133,
+    costs: seedCosts.map(({ day, ...c }, i) => ({ ...c, id: 'cd' + i, date: dayFrom(day) })),
+    invoices: seedInvoices
+      .map(({ day, ...inv }, i) => ({ ...inv, no: i + 1, id: 'INV-' + String(i + 1).padStart(5, '0'), date: dayFrom(day), total: inv.items.reduce((s, it) => s + it.amount, 0) }))
+      .reverse(),
+    nextInvoice: seedInvoices.length,
+    nextId: 134,
   };
   save(db);
   return db;
@@ -198,6 +211,13 @@ export async function getAppointments(date = today()) {
   return delay(dayAppts(load(), date));
 }
 
+// All appointments from one date to another (inclusive), for the week view.
+export async function getAppointmentsRange(from, to) {
+  if (await isDb()) return api(`/appointments?from=${from}&to=${to}`);
+  const list = load().appointments.filter((a) => (a.date || today()) >= from && (a.date || today()) <= to);
+  return delay(list.sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)));
+}
+
 export async function getPatientAppointments(patientId) {
   if (await isDb()) return api('/appointments?patientId=' + encodeURIComponent(patientId));
   return delay(load().appointments.filter((a) => a.patientId === patientId));
@@ -256,6 +276,86 @@ export async function uploadFiles(id, files) {
 export async function deleteFile(id, fileId) {
   if (await isDb()) return api(`/patients/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
   return getPatient(id);
+}
+
+// ---------- Costs: type is 'material' or 'lab' ----------
+export async function getCosts(type) {
+  if (await isDb()) return api('/costs/' + type);
+  const db = load();
+  return delay((db.costs || []).filter((c) => c.type === type));
+}
+
+export async function addCost(type, { name, price, date }) {
+  if (await isDb()) return api('/costs/' + type, { method: 'POST', body: { name, price, date } });
+  const db = load();
+  const cost = { id: 'c' + Date.now(), type, name: name.trim(), price: Number(price), date: date || today() };
+  db.costs = [cost, ...(db.costs || [])];
+  save(db);
+  return delay(cost);
+}
+
+export async function deleteCost(type, id) {
+  if (await isDb()) return api(`/costs/${type}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  const db = load();
+  db.costs = (db.costs || []).filter((c) => c.id !== id);
+  save(db);
+  return null;
+}
+
+// ---------- Invoices ----------
+// inv = { date, title, name, patientId, items: [{ description, detail, amount }] }
+const invTotal = (items) => items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+
+export async function getInvoices(patientId) {
+  if (await isDb()) return api('/invoices' + (patientId ? '?patientId=' + encodeURIComponent(patientId) : ''));
+  const list = load().invoices || [];
+  return delay(patientId ? list.filter((i) => i.patientId === patientId) : list);
+}
+
+export async function getInvoice(id) {
+  if (await isDb()) {
+    try {
+      return await api('/invoices/' + encodeURIComponent(id));
+    } catch {
+      return null;
+    }
+  }
+  return delay((load().invoices || []).find((i) => i.id === id) || null);
+}
+
+export async function saveInvoice(inv) {
+  if (await isDb()) {
+    return inv.id
+      ? api('/invoices/' + encodeURIComponent(inv.id), { method: 'PATCH', body: inv })
+      : api('/invoices', { method: 'POST', body: inv });
+  }
+  const db = load();
+  db.invoices = db.invoices || [];
+  const items = inv.items.filter((it) => it.description).map((it) => ({ ...it, amount: Number(it.amount) || 0 }));
+  if (!items.some((it) => it.amount > 0)) {
+    report('Enter at least one amount');
+    throw new Error('Enter at least one amount');
+  }
+  const data = { ...inv, items, total: invTotal(items), date: inv.date || today() };
+  let saved;
+  if (inv.id) {
+    const i = db.invoices.findIndex((x) => x.id === inv.id);
+    saved = db.invoices[i] = { ...db.invoices[i], ...data };
+  } else {
+    db.nextInvoice = (db.nextInvoice || 0) + 1;
+    saved = { ...data, no: db.nextInvoice, id: 'INV-' + String(db.nextInvoice).padStart(5, '0') };
+    db.invoices.unshift(saved);
+  }
+  save(db);
+  return delay(saved);
+}
+
+export async function deleteInvoice(id) {
+  if (await isDb()) return api('/invoices/' + encodeURIComponent(id), { method: 'DELETE' });
+  const db = load();
+  db.invoices = (db.invoices || []).filter((i) => i.id !== id);
+  save(db);
+  return null;
 }
 
 export function resetDemoData() {

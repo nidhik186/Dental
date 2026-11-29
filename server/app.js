@@ -7,6 +7,9 @@ import { api, MAX_UPLOAD } from './api.js';
 import { authEnabled, isLoggedIn, login, logout, requireAuth } from './auth.js';
 
 const URI = process.env.MONGODB_URI || '';
+// "npm run dev:demo" uses a separate database so demo data never mixes with real patients.
+export const DEMO_DB = process.argv.includes('--demo');
+export const DB_NAME = DEMO_DB ? 'dental-demo' : undefined;
 
 mongoose.set('sanitizeFilter', true); // blocks {$gt: ...} style query injection
 mongoose.set('strictQuery', true);
@@ -18,7 +21,7 @@ export function connectDb() {
   if (mongoose.connection.readyState === 1) return Promise.resolve(true);
   if (!connecting) {
     connecting = mongoose
-      .connect(URI, { serverSelectionTimeoutMS: 8000, maxPoolSize: 5 })
+      .connect(URI, { serverSelectionTimeoutMS: 8000, maxPoolSize: 5, dbName: DB_NAME })
       .then(() => true)
       .catch((e) => {
         console.error('MongoDB connection failed:', e.message);
@@ -42,6 +45,7 @@ app.get('/api/health', async (req, res) => {
     auth: authEnabled(),
     loggedIn: isLoggedIn(req),
     maxUpload: MAX_UPLOAD,
+    demoDb: DEMO_DB,
   });
 });
 app.post('/api/login', login);

@@ -3,7 +3,7 @@ import { DOCTOR } from '../config.js';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Card, Icon, Ring, useToast } from '../components/ui.jsx';
-import ToothChart, { FINDINGS } from '../components/ToothChart.jsx';
+import ToothChart, { ChartTypeSwitch, chartTypeFor, FINDINGS, FindingBadges, findingCount, toggleMark } from '../components/ToothChart.jsx';
 import { createPatient, today, uploadFiles } from '../data/store.js';
 
 const DRAFT_KEY = 'dental-new-patient-draft';
@@ -112,13 +112,10 @@ export default function NewPatient() {
 
   const required = { name: f.name.trim(), dob: f.dob, phone: f.phone.replace(/\D/g, '').length >= 12 };
   const done = Object.values(required).filter(Boolean).length;
-  const sectionDone = [required.name && required.dob && required.phone, f.medical.conditions.length || f.medical.allergies, f.dental.complaint.trim(), Object.keys(f.chart).length, f.consents.confirmed && f.consents.examination];
+  const sectionDone = [required.name && required.dob && required.phone, f.medical.conditions.length || f.medical.allergies, f.dental.complaint.trim(), findingCount(f.chart), f.consents.confirmed && f.consents.examination];
 
   function toggleTooth(n) {
-    const chart = { ...f.chart };
-    if (chart[n] === mark) delete chart[n];
-    else chart[n] = mark;
-    set('chart', chart);
+    set('chart', toggleMark(f.chart, n, mark));
   }
 
   // The actual File objects are kept here (not in the form state / draft)
@@ -272,7 +269,7 @@ export default function NewPatient() {
         <div className="row between">
           <div>
             <h2>4 · Examination: tooth chart</h2>
-            <div className="desc">Pick a finding, then tap the teeth. Tap again to clear. FDI numbering.</div>
+            <div className="desc">Pick a finding, then tap the teeth. A tooth can have several findings; tap again with the same finding to remove it. FDI numbering.</div>
           </div>
           <button className="btn" onClick={() => set('chart', {})}>Clear chart</button>
         </div>
@@ -284,17 +281,14 @@ export default function NewPatient() {
             </motion.button>
           ))}
         </div>
-        <ToothChart chart={f.chart} onTooth={toggleTooth} />
+        <ChartTypeSwitch value={f.chartType || chartTypeFor(f.dob)} auto={f.dob ? chartTypeFor(f.dob) : null} onChange={(v) => set('chartType', v)} />
+        <ToothChart chart={f.chart} onTooth={toggleTooth} type={f.chartType || chartTypeFor(f.dob)} />
         <div style={{ margin: '16px 0' }}>
-          <b style={{ fontSize: 14 }}>Findings ({Object.keys(f.chart).length})</b>
+          <b style={{ fontSize: 14 }}>Findings ({findingCount(f.chart)})</b>
           <div className="findings">
-            {Object.keys(f.chart).length === 0 && <span className="muted small">No findings marked yet.</span>}
+            {findingCount(f.chart) === 0 && <span className="muted small">No findings marked yet.</span>}
             <AnimatePresence>
-              {Object.entries(f.chart).map(([t, c]) => (
-                <motion.span key={t} layout initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} className={'badge t-' + c} style={{ border: '1px solid' }}>
-                  {t} · {FINDINGS.find((x) => x.code === c).label}
-                </motion.span>
-              ))}
+              <FindingBadges chart={f.chart} />
             </AnimatePresence>
           </div>
         </div>

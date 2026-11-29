@@ -8,14 +8,20 @@ import Patients from './pages/Patients.jsx';
 import NewPatient from './pages/NewPatient.jsx';
 import PatientProfile from './pages/PatientProfile.jsx';
 import Placeholder from './pages/Placeholder.jsx';
+import Costing from './pages/Costing.jsx';
+import Appointments from './pages/Appointments.jsx';
+import { InvoiceEditor, InvoiceList } from './pages/Invoices.jsx';
 
-export const CLINIC_NAME = '[Clinic name]';
+export const CLINIC_NAME = 'Dr. Nidhi Khandelwal';
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: 'grid' },
   { to: '/patients', label: 'Patients', icon: 'users' },
   { to: '/appointments', label: 'Appointments', icon: 'calendar' },
   { to: '/billing', label: 'Billing', icon: 'bill' },
+  { to: '/invoices', label: 'Invoices', icon: 'file' },
+  { to: '/material-costing', label: 'Material costing', icon: 'box' },
+  { to: '/lab-costing', label: 'Lab costing', icon: 'flask' },
   { to: '/reports', label: 'Reports', icon: 'chart' },
   { to: '/staff', label: 'Staff', icon: 'staff' },
 ];
@@ -33,7 +39,7 @@ function Sidebar({ open, onNavigate }) {
         </motion.div>
         <div>
           <b>{CLINIC_NAME}</b>
-          <small>Admin</small>
+          <small>Dental Clinic</small>
         </div>
       </div>
       {NAV.map((n, i) => (
@@ -76,7 +82,7 @@ function SidebarFoot() {
   if (s.mode === 'database')
     return (
       <div className="sidebar-foot">
-        <span className={'db-dot' + (s.db === 'connected' ? ' on' : '')} /> {s.db === 'connected' ? 'Connected to database' : 'Database ' + (s.db || 'offline')}
+        <span className={'db-dot' + (s.db === 'connected' ? ' on' : '')} /> {s.db === 'connected' ? (s.demoDb ? 'Connected to DEMO database' : 'Connected to database') : 'Database ' + (s.db || 'offline')}
         {s.auth && (
           <>
             {' · '}
@@ -196,6 +202,15 @@ export default function App() {
     <ToastProvider>
       <ErrorToasts />
       {!splash && status.mode === 'database' && !status.loggedIn && <Login />}
+      {!splash && status.mode === 'offline' && (
+        <div className="splash">
+          <div className="card login-card" style={{ textAlign: 'center' }}>
+            <h2 style={{ margin: '0 0 6px' }}>Server not reachable</h2>
+            <div className="muted small" style={{ marginBottom: 16 }}>The clinic server is not responding, so patient records can't be opened right now. Please try again in a minute.</div>
+            <button className="btn btn-primary" style={{ width: '100%' }} onClick={() => window.location.reload()}>Try again</button>
+          </div>
+        </div>
+      )}
       <AnimatePresence>
         {splash && (
           <Splash
@@ -224,8 +239,13 @@ export default function App() {
                 <Route path="/patients" element={<Page><Patients /></Page>} />
                 <Route path="/patients/new" element={<Page><NewPatient /></Page>} />
                 <Route path="/patients/:id" element={<Page><PatientProfile /></Page>} />
-                <Route path="/appointments" element={<Page><Placeholder title="Appointments" icon="calendar" /></Page>} />
+                <Route path="/appointments" element={<Page><Appointments /></Page>} />
                 <Route path="/billing" element={<Page><Placeholder title="Billing" icon="bill" /></Page>} />
+                <Route path="/invoices" element={<Page><InvoiceList /></Page>} />
+                <Route path="/invoices/new" element={<Page><InvoiceEditor /></Page>} />
+                <Route path="/invoices/:id" element={<Page><InvoiceEditor /></Page>} />
+                <Route path="/material-costing" element={<Page><Costing type="material" /></Page>} />
+                <Route path="/lab-costing" element={<Page><Costing type="lab" /></Page>} />
                 <Route path="/reports" element={<Page><Placeholder title="Reports" icon="chart" /></Page>} />
                 <Route path="/staff" element={<Page><Placeholder title="Staff" icon="staff" /></Page>} />
                 <Route path="*" element={<Page><Placeholder title="Page not found" icon="tooth" /></Page>} />

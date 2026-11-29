@@ -20,7 +20,7 @@ export function PatientSearch({ patients, placeholder = 'Search name, phone or I
     return patients.filter((p) => [p.name, p.phone, p.id].join(' ').toLowerCase().includes(s)).slice(0, 6);
   }, [q, patients]);
   return (
-    <div style={{ position: 'relative' }}>
+    <div className="psearch" style={{ position: 'relative' }}>
       <label className="search">
         <Icon name="search" size={17} color="#7b8c90" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} onKeyDown={(e) => e.key === 'Enter' && results[0] && nav('/patients/' + results[0].id)} />
@@ -61,7 +61,7 @@ export function BookModal({ open, onClose, patients, onBooked, defaultPatient })
   const toast = useToast();
   const [f, setF] = useState({});
   useEffect(() => {
-    if (open) setF({ patientId: defaultPatient || patients[0]?.id, date: today(), time: '17:00', procedure: 'Consultation', doctor: 'Dr. Iyer' });
+    if (open) setF({ patientId: defaultPatient || patients[0]?.id, date: today(), time: '17:00', procedure: 'Consultation', doctor: DOCTOR, chair: 'C1' });
   }, [open]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
@@ -90,10 +90,10 @@ export function BookModal({ open, onClose, patients, onBooked, defaultPatient })
           <input className="input" value={f.procedure} onChange={set('procedure')} />
         </div>
         <div className="field">
-          <label>Doctor</label>
-          <select className="input" value={f.doctor} onChange={set('doctor')}>
-            <option>Dr. Iyer</option>
-            <option>Dr. Mehta</option>
+          <label>Chair</label>
+          <select className="input" value={f.chair} onChange={set('chair')}>
+            <option value="C1">Chair 1</option>
+            <option value="C2">Chair 2</option>
           </select>
         </div>
         <button
@@ -251,7 +251,7 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="table-scroll">
-            <table className="tbl">
+            <table className="tbl tbl-stack sched-tbl">
               <thead>
                 <tr>
                   <th>Time</th>
@@ -273,14 +273,14 @@ export default function Dashboard() {
                       animate={{ opacity: 1, x: 0, transition: { delay: 0.35 + i * 0.04 } }}
                       exit={{ opacity: 0, x: 16, transition: { duration: 0.15 } }}
                     >
-                      <td className="time">{a.time}</td>
-                      <td>
+                      <td className="time c-time">{a.time}</td>
+                      <td className="c-name">
                         <div className="pname">{a.name}</div>
                         <div className="pid">{a.patientId}</div>
                       </td>
-                      <td>{a.procedure}</td>
-                      <td>{a.doctor} · {a.chair}</td>
-                      <td><Badge dot={a.status === 'Waiting' || a.status === 'In chair'}>{a.status}</Badge></td>
+                      <td className="c-proc">{a.procedure}</td>
+                      <td className="c-doc">{a.doctor} · {a.chair}</td>
+                      <td className="c-status"><Badge dot={a.status === 'Waiting' || a.status === 'In chair'}>{a.status}</Badge></td>
                     </motion.tr>
                   ))}
                 </AnimatePresence>
@@ -456,7 +456,7 @@ export default function Dashboard() {
         patients={patients}
         onBooked={async (f) => {
           const p = patients.find((x) => x.id === f.patientId);
-          const list = await createAppointment({ date: f.date, time: f.time, patientId: p.id, name: p.name, procedure: f.procedure, doctor: f.doctor, chair: f.doctor === 'Dr. Mehta' ? 'C1' : 'C2' });
+          const list = await createAppointment({ date: f.date, time: f.time, patientId: p.id, name: p.name, procedure: f.procedure, doctor: f.doctor || DOCTOR, chair: f.chair || 'C1' });
           if (f.date === today()) setAppts(list);
         }}
       />

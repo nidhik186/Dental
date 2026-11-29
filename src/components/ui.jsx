@@ -1,4 +1,5 @@
 import { createContext, forwardRef, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { animate, AnimatePresence, motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 
 // ---------- Icons (inline, stroke-based) ----------
@@ -11,6 +12,8 @@ const paths = {
   chart: 'M4 20h16M7 16v-5M12 16V7M17 16v-8',
   staff: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1',
   plus: 'M12 5v14M5 12h14',
+  box: 'M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8',
+  flask: 'M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7 15h10',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M21 21l-4.3-4.3',
   arrowUp: 'M12 19V5M6 11l6-6 6 6',
   arrowLeft: 'M19 12H5M11 18l-6-6 6-6',
@@ -211,8 +214,16 @@ export function ToastProvider({ children }) {
 }
 
 // ---------- Modal ----------
+// Rendered into <body> so it always covers the whole screen (page transitions
+// would otherwise trap a fixed overlay inside the page box).
 export function Modal({ open, onClose, title, children }) {
-  return (
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => e.key === 'Escape' && onClose?.();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
@@ -234,7 +245,8 @@ export function Modal({ open, onClose, title, children }) {
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
 

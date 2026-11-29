@@ -2,7 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import multer from 'multer';
 import { Readable } from 'node:stream';
-import { Appointment, Patient, Payment, nextPatientId } from './models.js';
+import { Appointment, Cost, Invoice, Patient, Payment, nextInvoiceNo, nextPatientId } from './models.js';
 
 export const TZ = process.env.CLINIC_TZ || 'Asia/Kolkata';
 
@@ -109,6 +109,9 @@ const dayList = (date) => Appointment.find({ date }).sort({ time: 1 });
 
 api.get('/appointments', wrap(async (req, res) => {
   if (req.query.patientId) return res.json(await Appointment.find({ patientId: String(req.query.patientId) }).sort({ date: -1, time: -1 }));
+  if (isDate(req.query.from) && isDate(req.query.to)) {
+    return res.json(await Appointment.find({ date: mongoose.trusted({ $gte: req.query.from, $lte: req.query.to }) }).sort({ date: 1, time: 1 }).limit(2000));
+  }
   const date = isDate(req.query.date) ? req.query.date : localDate();
   res.json(await dayList(date));
 }));
@@ -140,6 +143,93 @@ api.patch('/appointments/:id', wrap(async (req, res) => {
   const a = await Appointment.findOneAndUpdate({ id: req.params.id }, { $set: patch }, { new: true });
   if (!a) return res.status(404).json({ error: 'Appointment not found' });
   res.json(await dayList(a.date));
+}));
+
+// ---------- Costs: material costing & lab costing ----------
+const COST_TYPES = ['material', 'lab'];
+
+api.get('/costs/:type', wrap(async (req, res) => {
+  if (!COST_TYPES.includes(req.params.type)) return res.status(404).json({ error: 'Not found' });
+  res.json(await Cost.find({ type: req.params.type }).sort({ date: -1, createdAt: -1 }));
+}));
+
+api.post('/costs/:type', wrap(async (req, res) => {
+  const type = req.params.type;
+  if (!COST_TYPES.includes(type)) return res.status(404).json({ error: 'Not found' });
+  const name = String(req.body?.name || '').trim();
+  const price = Number(req.body?.price);
+  if (!name) return res.status(400).json({ error: 'Enter a name' });
+  if (!(price >= 0) || !Number.isFinite(price)) return res.status(400).json({ error: 'Enter a price' });
+  const cost = await Cost.create({
+    id: 'CS-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    type,
+    name,
+    price: Math.round(price * 100) / 100,
+    date: isDate(req.body?.date) ? req.body.date : localDate(),
+  });
+  res.status(201).json(cost);
+}));
+
+api.delete('/costs/:type/:id', wrap(async (req, res) => {
+  const c = await Cost.findOneAndDelete({ id: String(req.params.id), type: String(req.params.type) });
+  if (!c) return res.status(404).json({ error: 'Entry not found' });
+  res.status(204).end();
+}));
+
+// ---------- Invoices ----------
+const TITLES = ['Mr.', 'Mrs.', 'Miss', 'Ms.', 'Master', 'Baby'];
+
+// Cleans the invoice fields the client may set. Returns { error } or the data.
+function invoiceData(b = {}) {
+  const name = String(b.name || '').trim().slice(0, 200);
+  if (!name) return { error: 'Enter the patient’s name' };
+  const items = (Array.isArray(b.items) ? b.items : []).slice(0, 30).map((it) => ({
+    description: String(it?.description || '').trim().slice(0, 200),
+    detail: String(it?.detail || '').trim().slice(0, 300),
+    amount: Math.max(0, Math.round((Number(it?.amount) || 0) * 100) / 100),
+  })).filter((it) => it.description);
+  if (!items.some((it) => it.amount > 0)) return { error: 'Enter at least one amount' };
+  return {
+    name,
+    title: TITLES.includes(b.title) ? b.title : 'Mr.',
+    patientId: String(b.patientId || '').slice(0, 40),
+    date: isDate(b.date) ? b.date : localDate(),
+    items,
+    total: Math.round(items.reduce((s, it) => s + it.amount, 0) * 100) / 100,
+  };
+}
+
+api.get('/invoices', wrap(async (req, res) => {
+  const filter = {};
+  if (req.query.patientId) filter.patientId = String(req.query.patientId);
+  res.json(await Invoice.find(filter).sort({ no: -1 }).limit(500));
+}));
+
+api.get('/invoices/:id', wrap(async (req, res) => {
+  const inv = await Invoice.findOne({ id: String(req.params.id) });
+  if (!inv) return res.status(404).json({ error: 'Invoice not found' });
+  res.json(inv);
+}));
+
+api.post('/invoices', wrap(async (req, res) => {
+  const data = invoiceData(req.body);
+  if (data.error) return res.status(400).json(data);
+  const no = await nextInvoiceNo();
+  res.status(201).json(await Invoice.create({ ...data, no, id: 'INV-' + String(no).padStart(5, '0') }));
+}));
+
+api.patch('/invoices/:id', wrap(async (req, res) => {
+  const data = invoiceData(req.body);
+  if (data.error) return res.status(400).json(data);
+  const inv = await Invoice.findOneAndUpdate({ id: String(req.params.id) }, { $set: data }, { new: true, runValidators: true });
+  if (!inv) return res.status(404).json({ error: 'Invoice not found' });
+  res.json(inv);
+}));
+
+api.delete('/invoices/:id', wrap(async (req, res) => {
+  const inv = await Invoice.findOneAndDelete({ id: String(req.params.id) });
+  if (!inv) return res.status(404).json({ error: 'Invoice not found' });
+  res.status(204).end();
 }));
 
 // ---------- Files (X-rays, reports) stored in MongoDB GridFS ----------

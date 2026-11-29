@@ -55,15 +55,59 @@ const paymentSchema = new mongoose.Schema(
 paymentSchema.index({ at: 1 });
 paymentSchema.index({ patientId: 1 });
 
+// Clinic expenses: materials bought ("material") and work sent to labs ("lab").
+const costSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true, unique: true },
+    type: { type: String, required: true, enum: ['material', 'lab'] },
+    name: { type: String, required: true, trim: true, maxlength: 200 },
+    price: { type: Number, required: true, min: 0 },
+    date: { type: String, required: true }, // YYYY-MM-DD, clinic local date
+  },
+  { timestamps: true, toJSON: clean }
+);
+costSchema.index({ type: 1, createdAt: -1 });
+
+// Invoices (bills) in the clinic's printed format. "no" is the running Srl. No.
+const invoiceSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true, unique: true },
+    no: { type: Number, required: true, unique: true },
+    date: { type: String, required: true }, // YYYY-MM-DD
+    title: { type: String, default: 'Mr.' }, // Mr. / Mrs. / Miss
+    name: { type: String, required: true, trim: true, maxlength: 200 },
+    patientId: { type: String, default: '' },
+    items: [
+      {
+        _id: false,
+        description: { type: String, required: true, maxlength: 200 },
+        detail: { type: String, default: '', maxlength: 300 },
+        amount: { type: Number, default: 0, min: 0 },
+      },
+    ],
+    total: { type: Number, default: 0 },
+  },
+  { timestamps: true, toJSON: clean }
+);
+invoiceSchema.index({ patientId: 1 });
+invoiceSchema.index({ name: 1 });
+
 // Running number for patient IDs (PT-00001, PT-00002, ...).
 const counterSchema = new mongoose.Schema({ _id: String, seq: Number }, { versionKey: false });
 
 export const Patient = mongoose.model('Patient', patientSchema);
 export const Appointment = mongoose.model('Appointment', appointmentSchema);
 export const Payment = mongoose.model('Payment', paymentSchema);
+export const Cost = mongoose.model('Cost', costSchema);
+export const Invoice = mongoose.model('Invoice', invoiceSchema);
 export const Counter = mongoose.model('Counter', counterSchema);
 
 export async function nextPatientId() {
   const c = await Counter.findOneAndUpdate({ _id: 'patient' }, { $inc: { seq: 1 } }, { upsert: true, new: true });
   return 'PT-' + String(c.seq).padStart(5, '0');
+}
+
+export async function nextInvoiceNo() {
+  const c = await Counter.findOneAndUpdate({ _id: 'invoice' }, { $inc: { seq: 1 } }, { upsert: true, new: true });
+  return c.seq;
 }

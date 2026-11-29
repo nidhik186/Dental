@@ -5,7 +5,7 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { app, connectDb, handleErrors } from './app.js';
+import { app, connectDb, DB_NAME, handleErrors } from './app.js';
 import { authEnabled } from './auth.js';
 
 // In development the API always uses API_PORT/4000, because the Vite dev
@@ -29,5 +29,5 @@ app.listen(PORT, () => {
 if (!process.env.MONGODB_URI) {
   console.warn('MONGODB_URI is not set: the app runs in demo mode (data stays in the browser). Add it to .env.');
 } else {
-  connectDb().then((ok) => ok && console.log('MongoDB connected'));
+  connectDb().then((ok) => ok && console.log('MongoDB connected' + (DB_NAME ? ` (demo database "${DB_NAME}")` : '')));
 }

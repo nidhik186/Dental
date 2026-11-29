@@ -7,9 +7,12 @@
     "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
     "dev:web": "vite",
     "dev:api": "node --watch-path=server --env-file-if-exists=.env server/index.js --dev",
+    "dev:demo": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api:demo\" \"npm:dev:web\"",
+    "dev:api:demo": "node --watch-path=server --env-file-if-exists=.env server/index.js --dev --demo",
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/index.js",
     "seed": "node --env-file-if-exists=.env server/seed.js",
+    "seed:demo": "node --env-file-if-exists=.env server/seed.js --demo --force",
     "preview": "vite preview"
   },
   "dependencies": {

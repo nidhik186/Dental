@@ -13,6 +13,15 @@ Without a MongoDB URL the app runs in **demo mode**: data stays in this browser
 and the sidebar says "Demo mode". Once `MONGODB_URI` is set it switches to the
 database automatically and the sidebar shows a green "Connected to database".
 
+## Try it with demo data (safe)
+
+```
+npm run seed:demo   # fills a separate "dental-demo" database (run again any time to reset it)
+npm run dev:demo    # runs the app on that demo database
+```
+The sidebar then says "Connected to DEMO database". Your real `dental` database is
+never touched. Use `npm run dev` to go back to real data.
+
 ## Connect MongoDB
 
 1. Open `.env` (copy `.env.example` if it's missing) and fill in:
@@ -59,11 +68,32 @@ npm start        # serves the app and the API on PORT (default 4000)
 ```
 Set `NODE_ENV=production` and serve it over HTTPS (login cookies are HTTPS-only in production).
 
+## Backups
+
+`.github/workflows/db-backup.yml` backs up the whole database every night at
+02:00 India time, including uploaded X-rays. It runs on GitHub Actions.
+
+**Setup (once):** in the GitHub repo, go to **Settings → Secrets and variables → Actions → New repository secret** and add:
+- `MONGODB_URI`: the same value as on Vercel.
+- `BACKUP_PASSWORD`: a long password. Each backup is encrypted with it. Store it somewhere safe; without it the backups can't be opened.
+
+Test it right away: **Actions → Database backup → Run workflow**. Each run keeps its
+backup for 30 days under the run's **Artifacts**. Keep the repo private.
+
+**Restore** (on a computer with [MongoDB Database Tools](https://www.mongodb.com/try/download/database-tools) and gpg installed):
+```
+gpg --decrypt dental-2026-11-26_0200.archive.gz.gpg > dental.archive.gz
+mongorestore --uri="YOUR_MONGODB_URI" --gzip --archive=dental.archive.gz --drop
+```
+`--drop` replaces the current data with the backup. Leave it out to only add missing records.
+
 ## What's stored where (MongoDB collections)
 - `patients`: all patient details, medical/dental history, tooth chart, treatment plan, visits, file list, total paid.
 - `appointments`: date, time, patient, procedure, doctor, chair, status (Booked / Waiting / In chair / Done / No-show).
 - `payments`: every payment (amount, mode, time). Feeds "Collected today" and the weekly chart.
 - `files.files` / `files.chunks` (GridFS): uploaded X-rays and documents, up to 25 MB each.
+- `invoices`: bills in the clinic's printed format (Srl. No., date, Mr./Mrs./Miss, name, the 8 treatment lines with details and amounts, total).
+- `costs`: Material costing (products bought) and Lab costing (work sent to labs), each with name, price and date.
 - `counters`: running number for patient IDs (PT-00001, ...).
 
 ## API (all under `/api`, login required when `APP_PASSWORD` is set)
@@ -78,14 +108,18 @@ Set `NODE_ENV=production` and serve it over HTTPS (login cookies are HTTPS-only 
 | POST | `/patients/:id/files` | upload files (multipart field `files`) |
 | DELETE | `/patients/:id/files/:fileId` | delete a file |
 | GET | `/files/:fileId` | open/download a file |
-| GET | `/appointments?date=YYYY-MM-DD` or `?patientId=` | a day's schedule / a patient's appointments |
+| GET | `/appointments?date=YYYY-MM-DD`, `?from=&to=` or `?patientId=` | a day's schedule / a date range / a patient's appointments |
 | POST / PATCH | `/appointments`, `/appointments/:id` | book / change status |
 | GET | `/collections?days=7` | money collected per day |
+| GET / POST | `/invoices`, `/invoices?patientId=` | list / create invoices (Srl. No. is automatic) |
+| GET / PATCH / DELETE | `/invoices/:id` | read / edit / delete an invoice |
+| GET / POST | `/costs/material`, `/costs/lab` | list / add a cost (name, price) |
+| DELETE | `/costs/:type/:id` | delete a cost entry |
 
 ## Code map
 - `server/`: `app.js` (Express app), `index.js` (long-running server), `api.js` (routes), `models.js` (schemas), `auth.js` (login), `seed.js` (demo data).
 - `api/index.js` + `vercel.json`: Vercel serverless entry and routing.
 - `src/data/store.js`: the only place the screens get data from; picks database or demo mode.
-- Screens: `src/pages/Dashboard.jsx`, `Patients.jsx`, `NewPatient.jsx`, `PatientProfile.jsx`.
+- Screens: `src/pages/Dashboard.jsx`, `Patients.jsx`, `NewPatient.jsx`, `PatientProfile.jsx`, `Costing.jsx` (Material costing and Lab costing), `Appointments.jsx` (week view, check-in, reschedule), `Invoices.jsx` + `components/InvoicePaper.jsx` (invoices, printed on A5).
 
-The clinic name is a placeholder and the doctor name is set in: `CLINIC_NAME` in `src/App.jsx` and `DOCTOR` in `src/config.js`.
+The clinic name shown in the app is `CLINIC_NAME` in `src/App.jsx`. The doctor's details printed on invoices and the 8 invoice lines are in `src/config.js`.

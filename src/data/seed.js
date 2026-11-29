@@ -1,4 +1,5 @@
 // Demo data so the app looks alive before the database is connected.
+import { DOCTOR } from '../config.js';
 
 const basic = (id, name, gender, dob, phone, extra = {}) => ({
   id,
@@ -62,8 +63,8 @@ export const seedPatients = [
     habits: 'Teeth grinding at night',
     since: '2026-10-28',
     plan: [
-      { tooth: 'All', procedure: 'Scaling & polishing', status: 'Done', cost: 1200 },
-      { tooth: '46', procedure: 'Root canal treatment', sub: 'Sitting 2 of 3', status: 'In progress', cost: 6500 },
+      { date: '2026-09-12', tooth: 'All', procedure: 'Scaling & polishing', status: 'Done', cost: 1200 },
+      { date: '2026-11-10', tooth: '46', procedure: 'Root canal treatment', sub: 'Sitting 2 of 3', status: 'In progress', cost: 6500 },
       { tooth: '46', procedure: 'Zirconia crown', status: 'Planned', cost: 9000 },
       { tooth: '36', procedure: 'Composite filling', status: 'Planned', cost: 1800 },
       { tooth: '37', procedure: 'Composite filling', status: 'Planned', cost: 1800 },
@@ -81,13 +82,13 @@ export const seedPatients = [
     ],
   }),
   basic('PT-00098', 'Rahul Verma', 'Male', '1985-07-02', '+91 98111 22334', {
-    plan: [{ tooth: 'All', procedure: 'Scaling & polishing', status: 'Done', cost: 1200 }],
+    plan: [{ date: '2026-10-04', tooth: 'All', procedure: 'Scaling & polishing', status: 'Done', cost: 1200 }],
     paid: 1200,
     status: 'Recall',
   }),
   basic('PT-00117', 'Meera Joshi', 'Female', '1990-11-21', '+91 99870 11223', {
     chart: { 26: 'F' },
-    plan: [{ tooth: '26', procedure: 'Composite filling', status: 'Done', cost: 1800 }],
+    plan: [{ date: '2026-11-26', tooth: '26', procedure: 'Composite filling', status: 'Done', cost: 1800 }],
     paid: 1800,
   }),
   basic('PT-00061', 'Farhan Ali', 'Male', '1979-04-18', '+91 98450 77812', {
@@ -110,7 +111,8 @@ export const seedPatients = [
     plan: [{ tooth: '36', procedure: 'Zirconia crown', status: 'In progress', cost: 9000 }],
     paid: 4500,
   }),
-  basic('PT-00132', 'Riya Gupta', 'Female', '2018-08-14', '+91 98670 12121', { status: 'New' }),
+  basic('PT-00132', 'Riya Gupta', 'Female', '2018-08-14', '+91 98670 12121', { status: 'New', chart: { 75: ['D'], 84: ['F'], 16: ['F'] } }),
+  basic('PT-00133', 'Aarav Mehta', 'Male', '2022-05-03', '+91 98200 44556', { status: 'New', chart: { 54: ['D'], 64: ['D'], 51: ['X'] } }),
   basic('PT-00045', 'Suresh Patil', 'Male', '1968-03-03', '+91 98220 45454', {
     plan: [{ tooth: '46', procedure: 'Implant, stage 1', status: 'In progress', cost: 32000 }],
     paid: 20000,
@@ -126,16 +128,16 @@ export const seedPatients = [
 ];
 
 export const seedAppointments = [
-  { id: 'a1', time: '09:30', patientId: 'PT-00098', name: 'Rahul Verma', procedure: 'Scaling & polishing', doctor: 'Dr. Iyer', chair: 'C2', status: 'Done' },
-  { id: 'a2', time: '10:00', patientId: 'PT-00117', name: 'Meera Joshi', procedure: 'Composite filling 26', doctor: 'Dr. Mehta', chair: 'C1', status: 'Done' },
-  { id: 'a3', time: '10:45', patientId: 'PT-00061', name: 'Farhan Ali', procedure: 'Extraction 38', doctor: 'Dr. Mehta', chair: 'C1', status: 'Done' },
-  { id: 'a4', time: '11:30', patientId: 'PT-00130', name: 'Sneha Pillai', procedure: 'Consultation', doctor: 'Dr. Iyer', chair: 'C2', status: 'No-show' },
-  { id: 'a5', time: '12:30', patientId: 'PT-00124', name: 'Ananya Sharma', procedure: 'RCT sitting 2 · 46', doctor: 'Dr. Mehta', chair: 'C1', status: 'In chair' },
-  { id: 'a6', time: '13:00', patientId: 'PT-00089', name: 'Kavita Rao', procedure: 'Composite filling 15', doctor: 'Dr. Iyer', chair: 'C2', status: 'Waiting', waitingSince: Date.now() - 12 * 60000 },
-  { id: 'a7', time: '13:15', patientId: 'PT-00131', name: 'Imran Shaikh', procedure: 'Consultation', doctor: 'Dr. Iyer', chair: 'C2', status: 'Waiting', waitingSince: Date.now() - 4 * 60000 },
-  { id: 'a8', time: '14:00', patientId: 'PT-00102', name: 'Pooja Nair', procedure: 'Aligner check', doctor: 'Dr. Iyer', chair: 'C2', status: 'Booked' },
-  { id: 'a9', time: '15:30', patientId: 'PT-00077', name: 'Vikram Singh', procedure: 'Crown fitting 36', doctor: 'Dr. Mehta', chair: 'C1', status: 'Booked' },
-  { id: 'a10', time: '16:15', patientId: 'PT-00132', name: 'Riya Gupta', procedure: 'Kids check-up', doctor: 'Dr. Iyer', chair: 'C2', status: 'Booked' },
+  { id: 'a1', time: '09:30', patientId: 'PT-00098', name: 'Rahul Verma', procedure: 'Scaling & polishing', doctor: DOCTOR, chair: 'C2', status: 'Done' },
+  { id: 'a2', time: '10:00', patientId: 'PT-00117', name: 'Meera Joshi', procedure: 'Composite filling 26', doctor: DOCTOR, chair: 'C1', status: 'Done' },
+  { id: 'a3', time: '10:45', patientId: 'PT-00061', name: 'Farhan Ali', procedure: 'Extraction 38', doctor: DOCTOR, chair: 'C1', status: 'Done' },
+  { id: 'a4', time: '11:30', patientId: 'PT-00130', name: 'Sneha Pillai', procedure: 'Consultation', doctor: DOCTOR, chair: 'C2', status: 'No-show' },
+  { id: 'a5', time: '12:30', patientId: 'PT-00124', name: 'Ananya Sharma', procedure: 'RCT sitting 2 · 46', doctor: DOCTOR, chair: 'C1', status: 'In chair' },
+  { id: 'a6', time: '13:00', patientId: 'PT-00089', name: 'Kavita Rao', procedure: 'Composite filling 15', doctor: DOCTOR, chair: 'C2', status: 'Waiting', waitingSince: Date.now() - 12 * 60000 },
+  { id: 'a7', time: '13:15', patientId: 'PT-00131', name: 'Imran Shaikh', procedure: 'Consultation', doctor: DOCTOR, chair: 'C2', status: 'Waiting', waitingSince: Date.now() - 4 * 60000 },
+  { id: 'a8', time: '14:00', patientId: 'PT-00102', name: 'Pooja Nair', procedure: 'Aligner check', doctor: DOCTOR, chair: 'C2', status: 'Booked' },
+  { id: 'a9', time: '15:30', patientId: 'PT-00077', name: 'Vikram Singh', procedure: 'Crown fitting 36', doctor: DOCTOR, chair: 'C1', status: 'Booked' },
+  { id: 'a10', time: '16:15', patientId: 'PT-00132', name: 'Riya Gupta', procedure: 'Kids check-up', doctor: DOCTOR, chair: 'C2', status: 'Booked' },
 ];
 
 export const seedCollections = [
@@ -146,4 +148,39 @@ export const seedCollections = [
   { day: 'Sun', amount: 0 },
   { day: 'Mon', amount: 13700 },
   { day: 'Tue', amount: 18400 },
+];
+
+// Appointments on other days (offset from today) so the Appointments tab has
+// past and upcoming days to browse.
+export const seedOtherDays = [
+  { day: -2, id: 'b1', time: '10:00', patientId: 'PT-00102', name: 'Pooja Nair', procedure: 'Aligner fitting', chair: 'C2', status: 'Done' },
+  { day: -2, id: 'b2', time: '11:30', patientId: 'PT-00077', name: 'Vikram Singh', procedure: 'Crown preparation 36', chair: 'C1', status: 'Done' },
+  { day: -2, id: 'b3', time: '17:00', patientId: 'PT-00132', name: 'Riya Gupta', procedure: 'Fluoride application', chair: 'C2', status: 'No-show' },
+  { day: -1, id: 'b4', time: '09:30', patientId: 'PT-00124', name: 'Ananya Sharma', procedure: 'RCT sitting 1 · 46', chair: 'C1', status: 'Done' },
+  { day: -1, id: 'b5', time: '12:00', patientId: 'PT-00089', name: 'Kavita Rao', procedure: 'Scaling & polishing', chair: 'C2', status: 'Done' },
+  { day: -1, id: 'b6', time: '16:30', patientId: 'PT-00061', name: 'Farhan Ali', procedure: 'Consultation', chair: 'C1', status: 'Done' },
+  { day: 1, id: 'b7', time: '10:00', patientId: 'PT-00117', name: 'Meera Joshi', procedure: 'Follow-up check', chair: 'C1', status: 'Booked' },
+  { day: 1, id: 'b8', time: '11:15', patientId: 'PT-00131', name: 'Imran Shaikh', procedure: 'Extraction 48', chair: 'C1', status: 'Booked' },
+  { day: 1, id: 'b9', time: '15:00', patientId: 'PT-00098', name: 'Rahul Verma', procedure: 'Implant consultation', chair: 'C2', status: 'Booked' },
+  { day: 1, id: 'b10', time: '18:00', patientId: 'PT-00130', name: 'Sneha Pillai', procedure: 'Consultation (rebooked)', chair: 'C2', status: 'Booked' },
+  { day: 2, id: 'b11', time: '10:30', patientId: 'PT-00124', name: 'Ananya Sharma', procedure: 'RCT sitting 3 · 46', chair: 'C1', status: 'Booked' },
+  { day: 2, id: 'b12', time: '12:00', patientId: 'PT-00077', name: 'Vikram Singh', procedure: 'Crown cementation 36', chair: 'C1', status: 'Booked' },
+  { day: 3, id: 'b13', time: '11:00', patientId: 'PT-00102', name: 'Pooja Nair', procedure: 'Aligner check', chair: 'C2', status: 'Booked' },
+  { day: 5, id: 'b14', time: '17:30', patientId: 'PT-00089', name: 'Kavita Rao', procedure: 'Composite filling 25', chair: 'C2', status: 'Booked' },
+].map((a) => ({ ...a, doctor: DOCTOR }));
+
+export const seedCosts = [
+  { type: 'material', name: 'Composite resin kit (3M Filtek)', price: 6800, day: -12 },
+  { type: 'material', name: 'Gloves – box of 100 (×5)', price: 1750, day: -6 },
+  { type: 'material', name: 'Local anaesthetic cartridges', price: 2400, day: -3 },
+  { type: 'material', name: 'Impression material (alginate)', price: 950, day: -1 },
+  { type: 'lab', name: 'Zirconia crown 36 – Vikram Singh', price: 4500, day: -9 },
+  { type: 'lab', name: 'PFM bridge finishing – 3 units', price: 7200, day: -4 },
+  { type: 'lab', name: 'Night guard – Kavita Rao', price: 1800, day: -2 },
+];
+
+export const seedInvoices = [
+  { day: -2, title: 'Mr.', name: 'Vikram Singh', patientId: 'PT-00077', items: [{ description: 'Prosthetic Treatment', detail: 'Crown preparation 36', amount: 6000 }] },
+  { day: -1, title: 'Mrs.', name: 'Ananya Sharma', patientId: 'PT-00124', items: [{ description: 'Consultation', detail: '', amount: 500 }, { description: 'Root Canal', detail: 'Sitting 1 · 46', amount: 4500 }] },
+  { day: -1, title: 'Mrs.', name: 'Kavita Rao', patientId: 'PT-00089', items: [{ description: 'Gum Treatment', detail: 'Scaling & polishing', amount: 1500 }] },
 ];
