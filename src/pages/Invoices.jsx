@@ -199,6 +199,8 @@ export function InvoiceEditor() {
       // wait for the saved Srl. No. to render before printing
       await new Promise((r) => setTimeout(r, 300));
     }
+    document.body.classList.add('print-invoice');
+    window.addEventListener('afterprint', () => document.body.classList.remove('print-invoice'), { once: true });
     window.print();
   }
 

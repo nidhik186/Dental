@@ -3,7 +3,7 @@ import { DOCTOR } from '../config.js';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Card, Icon, Ring, useToast } from '../components/ui.jsx';
-import ToothChart, { ChartTypeSwitch, chartTypeFor, FINDINGS, FindingBadges, findingCount, toggleMark } from '../components/ToothChart.jsx';
+import { ChartEditor, chartTypeFor, FindingBadges, findingCount } from '../components/ToothChart.jsx';
 import { createPatient, today, uploadFiles } from '../data/store.js';
 
 const DRAFT_KEY = 'dental-new-patient-draft';
@@ -14,7 +14,7 @@ const EMPTY = {
   referredBy: '',
   medical: { conditions: [], allergies: '', medications: '', bloodGroup: 'Unknown', surgeries: '', physician: '' },
   dental: { complaint: '', lastVisit: '', brushing: '', pain: 0, history: [] },
-  chart: {}, gums: 'Healthy', hygiene: 'Good', notes: '',
+  chart: {}, bridges: [], implants: {}, gums: 'Healthy', hygiene: 'Good', notes: '',
   consents: { confirmed: false, examination: false, reminders: true },
   files: [],
 };
@@ -71,7 +71,6 @@ export default function NewPatient() {
   });
   const [errors, setErrors] = useState({});
   const [active, setActive] = useState(0);
-  const [mark, setMark] = useState('D');
   const [over, setOver] = useState(false);
   const [saving, setSaving] = useState(false);
   const refs = useRef([]);
@@ -114,9 +113,6 @@ export default function NewPatient() {
   const done = Object.values(required).filter(Boolean).length;
   const sectionDone = [required.name && required.dob && required.phone, f.medical.conditions.length || f.medical.allergies, f.dental.complaint.trim(), findingCount(f.chart), f.consents.confirmed && f.consents.examination];
 
-  function toggleTooth(n) {
-    set('chart', toggleMark(f.chart, n, mark));
-  }
 
   // The actual File objects are kept here (not in the form state / draft)
   // and uploaded after the patient is created.
@@ -269,20 +265,17 @@ export default function NewPatient() {
         <div className="row between">
           <div>
             <h2>4 · Examination: tooth chart</h2>
-            <div className="desc">Pick a finding, then tap the teeth. A tooth can have several findings; tap again with the same finding to remove it. FDI numbering.</div>
+            <div className="desc">Pick a finding under the chart, then tap the teeth. A tooth can have several findings. Use “Bridge” to join several teeth. FDI numbering.</div>
           </div>
-          <button className="btn" onClick={() => set('chart', {})}>Clear chart</button>
+          <button className="btn" onClick={() => setF((x) => ({ ...x, chart: {}, bridges: [], implants: {} }))}>Clear chart</button>
         </div>
-        <div className="legend">
-          {FINDINGS.map((x) => (
-            <motion.button key={x.code} className={'lg' + (mark === x.code ? ' on' : '')} onClick={() => setMark(x.code)} whileTap={{ scale: 0.94 }}>
-              <span className="sw" style={{ borderColor: x.color, background: mark === x.code ? x.color : 'transparent' }} />
-              {x.label} ({x.code})
-            </motion.button>
-          ))}
-        </div>
-        <ChartTypeSwitch value={f.chartType || chartTypeFor(f.dob)} auto={f.dob ? chartTypeFor(f.dob) : null} onChange={(v) => set('chartType', v)} />
-        <ToothChart chart={f.chart} onTooth={toggleTooth} type={f.chartType || chartTypeFor(f.dob)} />
+        <ChartEditor
+          data={f}
+          onChange={(patch) => setF((x) => ({ ...x, ...patch }))}
+          type={f.chartType || chartTypeFor(f.dob)}
+          autoType={f.dob ? chartTypeFor(f.dob) : null}
+          onType={(v) => set('chartType', v)}
+        />
         <div style={{ margin: '16px 0' }}>
           <b style={{ fontSize: 14 }}>Findings ({findingCount(f.chart)})</b>
           <div className="findings">

@@ -34,7 +34,7 @@ const today = localDate();
 await Appointment.insertMany(seedAppointments.map((a) => ({ ...a, date: today })));
 const dayFrom = (n) => localDate(new Date(Date.now() + n * 86400000));
 await Appointment.insertMany(seedOtherDays.map(({ day, ...a }) => ({ ...a, date: dayFrom(day) })));
-await Cost.insertMany(seedCosts.map(({ day, ...c }, i) => ({ ...c, id: 'CS-demo' + i, date: dayFrom(day) })));
+await Cost.insertMany(seedCosts.map(({ day, due, ...c }, i) => ({ ...c, id: 'CS-demo' + i, date: dayFrom(day), due: due == null ? '' : dayFrom(due) })));
 await Invoice.insertMany(
   seedInvoices.map(({ day, ...inv }, i) => ({
     ...inv,
@@ -46,13 +46,22 @@ await Invoice.insertMany(
 );
 await Counter.findOneAndUpdate({ _id: 'invoice' }, { $max: { seq: seedInvoices.length } }, { upsert: true });
 
-// Spread the demo week of collections over the last 7 days (today last).
+// Demo payments from real demo patients over the last ~2 months, with a mix of
+// payment modes, so the dashboard and Reports have something to show.
+const payers = seedPatients.filter((p) => p.paid > 0).map((p) => ({ id: p.id, name: p.name }));
+const modes = ['UPI', 'UPI', 'Cash', 'Card', 'UPI', 'Bank transfer'];
 const payments = [];
-seedCollections.forEach((c, i) => {
-  if (!c.amount) return;
-  const at = new Date(Date.now() - (seedCollections.length - 1 - i) * 86400000);
-  payments.push({ patientId: 'DEMO', name: 'Demo collections', amount: c.amount, mode: 'Cash', at });
-});
+let k = 0;
+for (let d = 60; d >= 0; d--) {
+  const when = new Date(Date.now() - d * 86400000);
+  if (when.getDay() === 2) continue; // clinic closed on Tuesdays
+  const n = d < 7 ? 3 : 1 + (d % 3);
+  for (let j = 0; j < n; j++, k++) {
+    const who = payers[k % payers.length];
+    const amount = [500, 1200, 1800, 2500, 4500, 6000, 3000, 800][(k * 7 + d) % 8];
+    payments.push({ patientId: who.id, name: who.name, amount, mode: modes[(k + d) % modes.length], at: new Date(when.getTime() - j * 3600000) });
+  }
+}
 await Payment.insertMany(payments);
 
 const maxId = Math.max(...seedPatients.map((p) => Number(p.id.replace(/\D/g, ''))));

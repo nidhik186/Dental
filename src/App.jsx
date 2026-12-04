@@ -10,6 +10,7 @@ import PatientProfile from './pages/PatientProfile.jsx';
 import Placeholder from './pages/Placeholder.jsx';
 import Costing from './pages/Costing.jsx';
 import Appointments from './pages/Appointments.jsx';
+import Reports from './pages/Reports.jsx';
 import { InvoiceEditor, InvoiceList } from './pages/Invoices.jsx';
 
 export const CLINIC_NAME = 'Dr. Nidhi Khandelwal';
@@ -246,7 +247,7 @@ export default function App() {
                 <Route path="/invoices/:id" element={<Page><InvoiceEditor /></Page>} />
                 <Route path="/material-costing" element={<Page><Costing type="material" /></Page>} />
                 <Route path="/lab-costing" element={<Page><Costing type="lab" /></Page>} />
-                <Route path="/reports" element={<Page><Placeholder title="Reports" icon="chart" /></Page>} />
+                <Route path="/reports" element={<Page><Reports /></Page>} />
                 <Route path="/staff" element={<Page><Placeholder title="Staff" icon="staff" /></Page>} />
                 <Route path="*" element={<Page><Placeholder title="Page not found" icon="tooth" /></Page>} />
               </Routes>

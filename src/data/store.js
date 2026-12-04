@@ -120,7 +120,7 @@ function load() {
       ...seedOtherDays.map(({ day, ...a }) => ({ ...a, date: dayFrom(day) })),
     ],
     collections: seedCollections,
-    costs: seedCosts.map(({ day, ...c }, i) => ({ ...c, id: 'cd' + i, date: dayFrom(day) })),
+    costs: seedCosts.map(({ day, due, ...c }, i) => ({ ...c, id: 'cd' + i, date: dayFrom(day), due: due == null ? '' : dayFrom(due) })),
     invoices: seedInvoices
       .map(({ day, ...inv }, i) => ({ ...inv, no: i + 1, id: 'INV-' + String(i + 1).padStart(5, '0'), date: dayFrom(day), total: inv.items.reduce((s, it) => s + it.amount, 0) }))
       .reverse(),
@@ -246,8 +246,31 @@ export async function createAppointment(a) {
 
 // ---------- Files (X-rays, reports) ----------
 // files: File objects from an <input type="file"> or drag-and-drop.
-export async function uploadFiles(id, files) {
-  const list = [...files];
+// Phone photos are often 3-8 MB. Large images are resized (longest side 2200 px,
+// JPEG 85%) before upload: still sharp enough to read a case paper, and under
+// the hosting upload limit. Anything that can't be decoded is sent as it is.
+export async function shrinkImage(file, maxSide = 2200, quality = 0.85) {
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) || file.size < 1.2 * 1024 * 1024) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close?.();
+    const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', quality));
+    if (!blob || blob.size >= file.size) return file;
+    const name = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+    return new File([blob], name, { type: 'image/jpeg', lastModified: Date.now() });
+  } catch {
+    return file;
+  }
+}
+
+// category: 'Case paper' | 'X-ray' | 'Report' | 'Photo' | 'Other'
+export async function uploadFiles(id, files, category = 'Other') {
+  const list = await Promise.all([...files].map((f) => shrinkImage(f)));
   if (!list.length) return getPatient(id);
   if (await isDb()) {
     // One file per request (hosting limits like Vercel's 4.5 MB per request).
@@ -259,6 +282,7 @@ export async function uploadFiles(id, files) {
         continue;
       }
       const fd = new FormData();
+      fd.append('category', category);
       fd.append('files', f);
       patient = await api(`/patients/${encodeURIComponent(id)}/files`, { method: 'POST', body: fd });
     }
@@ -268,7 +292,7 @@ export async function uploadFiles(id, files) {
   const db = load();
   const p = db.patients.find((x) => x.id === id);
   if (!p) throw new Error('Patient not found');
-  p.files = [...(p.files || []), ...list.map((x) => ({ name: x.name, size: x.size, type: x.type, date: today(), kind: 'file' }))];
+  p.files = [...(p.files || []), ...list.map((x) => ({ name: x.name, size: x.size, type: x.type, date: today(), kind: 'file', category }))];
   save(db);
   return delay(p);
 }
@@ -279,19 +303,35 @@ export async function deleteFile(id, fileId) {
 }
 
 // ---------- Costs: type is 'material' or 'lab' ----------
-export async function getCosts(type) {
-  if (await isDb()) return api('/costs/' + type);
+// Lab entries can also carry: patientId, patientName, lab, ref, tooth, status, due.
+export async function getCosts(type, patientId) {
+  if (await isDb()) return api('/costs/' + type + (patientId ? '?patientId=' + encodeURIComponent(patientId) : ''));
   const db = load();
-  return delay((db.costs || []).filter((c) => c.type === type));
+  return delay((db.costs || []).filter((c) => c.type === type && (!patientId || c.patientId === patientId)));
 }
 
-export async function addCost(type, { name, price, date }) {
-  if (await isDb()) return api('/costs/' + type, { method: 'POST', body: { name, price, date } });
+export async function addCost(type, data) {
+  if (await isDb()) return api('/costs/' + type, { method: 'POST', body: data });
   const db = load();
-  const cost = { id: 'c' + Date.now(), type, name: name.trim(), price: Number(price), date: date || today() };
+  const cost = { status: type === 'lab' ? 'Sent' : '', ...data, id: 'c' + Date.now(), type, name: data.name.trim(), price: Number(data.price), date: data.date || today() };
   db.costs = [cost, ...(db.costs || [])];
   save(db);
   return delay(cost);
+}
+
+export async function updateCost(type, id, patch) {
+  if (await isDb()) return api(`/costs/${type}/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch });
+  const db = load();
+  const c = (db.costs || []).find((x) => x.id === id);
+  if (c) Object.assign(c, patch);
+  save(db);
+  return delay(c);
+}
+
+// Payments between two dates (inclusive), for Reports. Demo mode has none.
+export async function getPaymentsRange(from, to) {
+  if (await isDb()) return api(`/payments?from=${from}&to=${to}`);
+  return [];
 }
 
 export async function deleteCost(type, id) {

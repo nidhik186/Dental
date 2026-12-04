@@ -1,10 +1,12 @@
-import { motion } from 'framer-motion';
+import { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 
 export const UPPER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
 export const LOWER = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
 // Milk (primary) teeth, FDI numbering.
 export const UPPER_CHILD = [55, 54, 53, 52, 51, 61, 62, 63, 64, 65];
 export const LOWER_CHILD = [85, 84, 83, 82, 81, 71, 72, 73, 74, 75];
+const ROWS = [UPPER, LOWER, UPPER_CHILD, LOWER_CHILD];
 
 // Which chart suits the patient: child (milk teeth) under 6, mixed 6-12, adult 13+.
 export const CHART_TYPES = [
@@ -48,6 +50,7 @@ export const FINDINGS = [
   { code: 'M', label: 'Missing', color: '#7b8c90', soft: 'transparent' },
 ];
 const byCode = Object.fromEntries(FINDINGS.map((f) => [f.code, f]));
+const BRIDGE_COLOR = '#a36a00';
 
 // A chart entry used to be one code ('D'); now it can be a list (['R', 'C']).
 export const marksOf = (v) => (Array.isArray(v) ? v : v ? [v] : []).filter((c) => byCode[c]);
@@ -65,6 +68,17 @@ export function toggleMark(chart = {}, tooth, code) {
 
 export const findingCount = (chart = {}) => Object.values(chart).filter((v) => marksOf(v).length).length;
 
+// ---------- Bridges: a span of teeth in one jaw, e.g. [24, 25, 26, 27] ----------
+const rowOf = (n) => ROWS.find((r) => r.includes(Number(n)));
+export function bridgeBetween(a, b) {
+  const row = rowOf(a);
+  if (!row || !row.includes(Number(b)) || Number(a) === Number(b)) return null;
+  const [i, j] = [row.indexOf(Number(a)), row.indexOf(Number(b))].sort((x, y) => x - y);
+  return row.slice(i, j + 1);
+}
+export const bridgeLabel = (b) => `${b[0]}–${b[b.length - 1]} (${b.length} units)`;
+export const bridgeOf = (bridges = [], n) => bridges.find((b) => b.includes(Number(n)));
+
 function toothStyle(marks) {
   if (!marks.length) return undefined;
   const fs = marks.map((c) => byCode[c]);
@@ -80,12 +94,12 @@ function toothStyle(marks) {
   };
 }
 
-function Tooth({ n, value, lower, selected, onClick, index }) {
+function Tooth({ n, value, lower, selected, onClick, index, bridgeRole, anchor, dim }) {
   const marks = marksOf(value);
   return (
     <motion.button
       type="button"
-      className={`tooth ${lower ? 'lower' : ''} ${marks.length ? 'marked' : ''} ${selected ? 'sel' : ''}`}
+      className={`tooth ${lower ? 'lower' : ''} ${marks.length ? 'marked' : ''} ${selected ? 'sel' : ''} ${bridgeRole ? 'br br-' + bridgeRole : ''} ${anchor ? 'br-anchor' : ''} ${dim ? 'dim' : ''}`}
       style={toothStyle(marks)}
       onClick={() => onClick?.(n)}
       initial={{ opacity: 0, y: lower ? 14 : -14, scale: 0.8 }}
@@ -93,8 +107,8 @@ function Tooth({ n, value, lower, selected, onClick, index }) {
       transition={{ delay: 0.15 + index * 0.025, type: 'spring', stiffness: 260, damping: 18 }}
       whileHover={{ y: lower ? 3 : -3, scale: 1.06 }}
       whileTap={{ scale: 0.9 }}
-      title={`Tooth ${n}: ${findingLabel(marks)}`}
-      aria-label={`Tooth ${n}: ${findingLabel(marks)}`}
+      title={`Tooth ${n}: ${findingLabel(marks)}${bridgeRole ? ' · part of a bridge' : ''}`}
+      aria-label={`Tooth ${n}: ${findingLabel(marks)}${bridgeRole ? ', part of a bridge' : ''}`}
     >
       <span>{n}</span>
       {marks.length > 0 && (
@@ -108,29 +122,44 @@ function Tooth({ n, value, lower, selected, onClick, index }) {
   );
 }
 
-function Jaw({ teeth, lower, chart, selected, onTooth, child }) {
+function Jaw({ teeth, lower, chart, selected, onTooth, child, bridges = [], anchor, dimOthers }) {
   const half = teeth.length / 2;
-  const left = teeth.slice(0, half);
-  const right = teeth.slice(half);
+  const role = (n) => {
+    const b = bridges.find((x) => x.includes(n) && teeth.includes(x[0]));
+    if (!b) return null;
+    return n === b[0] ? 'start' : n === b[b.length - 1] ? 'end' : 'mid';
+  };
+  // The gap in the middle of the jaw is bridged when both sides belong to one bridge.
+  const midBridged = bridges.some((b) => b.includes(teeth[half - 1]) && b.includes(teeth[half]));
+  const tooth = (n, i) => (
+    <Tooth
+      key={n}
+      n={n}
+      index={i + (lower ? 16 : 0)}
+      lower={lower}
+      value={chart[n]}
+      selected={selected === n}
+      onClick={onTooth}
+      bridgeRole={role(n)}
+      anchor={anchor === n}
+      dim={dimOthers && !dimOthers(n)}
+    />
+  );
   return (
-    <div className={'jaw' + (child ? ' child' : '')}>
-      {left.map((n, i) => (
-        <Tooth key={n} n={n} index={i + (lower ? 16 : 0)} lower={lower} value={chart[n]} selected={selected === n} onClick={onTooth} />
-      ))}
-      <div className="mid" />
-      {right.map((n, i) => (
-        <Tooth key={n} n={n} index={i + half + (lower ? 16 : 0)} lower={lower} value={chart[n]} selected={selected === n} onClick={onTooth} />
-      ))}
+    <div className={'jaw' + (child ? ' child' : '') + (lower ? ' jaw-lower' : ' jaw-upper')}>
+      {teeth.slice(0, half).map((n, i) => tooth(n, i))}
+      <div className={'mid' + (midBridged ? ' br' : '')} />
+      {teeth.slice(half).map((n, i) => tooth(n, i + half))}
     </div>
   );
 }
 
 // type: 'adult' (32 permanent teeth), 'child' (20 milk teeth) or 'mixed' (both).
-export default function ToothChart({ chart = {}, selected, onTooth, labels = true, type = 'adult' }) {
-  const props = { chart, selected, onTooth };
+export default function ToothChart({ chart = {}, selected, onTooth, labels = true, type = 'adult', bridges = [], anchor, dimOthers, className = '' }) {
+  const props = { chart, selected, onTooth, bridges, anchor, dimOthers };
   const divider = <div style={{ height: 2, background: 'var(--line)', margin: '8px auto', maxWidth: 780, borderRadius: 2 }} />;
   return (
-    <div className={'chart-box chart-' + type}>
+    <div className={'chart-box chart-' + type + ' ' + className}>
       {labels && <div className="jaw-label">UPPER</div>}
       {type !== 'child' && <Jaw teeth={UPPER} {...props} />}
       {type === 'mixed' && <div className="jaw-sub">Permanent ↑ · Milk teeth ↓</div>}
@@ -156,4 +185,193 @@ export function FindingBadges({ chart = {} }) {
       </motion.span>
     );
   });
+}
+
+// ---------- Editor: chart + clickable tools + bridges + implant chart ----------
+// data = { chart, bridges, implants }; onChange(patch) gets only what changed.
+const IMPLANT_STAGES = ['Planned', 'Placed', 'Healing', 'Loaded'];
+
+export function ChartEditor({ data, onChange, type, autoType, onType, selected, onSelect, labels = true }) {
+  const chart = data.chart || {};
+  const bridges = data.bridges || [];
+  const implants = data.implants || {};
+  const [tool, setTool] = useState(null); // finding code, 'bridge', or null (just look)
+  const [anchor, setAnchor] = useState(null);
+  const [msg, setMsg] = useState('');
+  const [implMode, setImplMode] = useState('one'); // 'one' tooth at a time, or a 'range'
+  const [implAnchor, setImplAnchor] = useState(null);
+  const [implMsg, setImplMsg] = useState('');
+  const implantTeeth = Object.keys(chart).filter((t) => marksOf(chart[t]).includes('I')).map(Number);
+
+  const pick = (t) => {
+    setTool(tool === t ? null : t);
+    setAnchor(null);
+    setMsg('');
+  };
+
+  function tap(n) {
+    onSelect?.(n);
+    if (!tool) return;
+    if (tool !== 'bridge') {
+      onChange({ chart: toggleMark(chart, n, tool) });
+      return;
+    }
+    if (anchor == null) {
+      setAnchor(n);
+      setMsg(`Tooth ${n} picked. Now tap the last tooth of the bridge (same jaw).`);
+      return;
+    }
+    const span = bridgeBetween(anchor, n);
+    if (!span) {
+      setMsg('Pick the last tooth in the same jaw row as tooth ' + anchor + '.');
+      return;
+    }
+    // A new bridge replaces any bridge it overlaps.
+    const next = [...bridges.filter((b) => !b.some((t) => span.includes(t))), span];
+    onChange({ bridges: next });
+    setAnchor(null);
+    setMsg(`Bridge ${bridgeLabel(span)} added. Mark the pontic teeth with “Pontic” if needed.`);
+  }
+
+  const hint = tool === 'bridge'
+    ? msg || 'Tap the first tooth of the bridge, then the last tooth.'
+    : tool
+      ? `Tap teeth to add or remove “${byCode[tool].label}”. Tap the button again to stop.`
+      : 'Pick a finding below, then tap teeth. Or tap a tooth to see its details.';
+
+  // Implant chart: tap a tooth to add/remove an implant, or pick a range.
+  function tapImplant(n) {
+    onSelect?.(n);
+    if (implMode === 'one') {
+      onChange({ chart: toggleMark(chart, n, 'I') });
+      setImplMsg('');
+      return;
+    }
+    if (implAnchor == null) {
+      setImplAnchor(n);
+      setImplMsg(`Tooth ${n} picked. Now tap the last tooth of the range (same jaw).`);
+      return;
+    }
+    const span = implAnchor === n ? [n] : bridgeBetween(implAnchor, n);
+    if (!span) {
+      setImplMsg('Pick the last tooth in the same jaw row as tooth ' + implAnchor + '.');
+      return;
+    }
+    // If every tooth in the range already has an implant, the range removes them; otherwise it adds.
+    const allHave = span.every((t) => marksOf(chart[t]).includes('I'));
+    let next = chart;
+    for (const t of span) if (marksOf(next[t]).includes('I') === allHave) next = toggleMark(next, t, 'I');
+    onChange({ chart: next });
+    setImplAnchor(null);
+    setImplMsg(`${allHave ? 'Removed implants from' : 'Implants marked on'} ${span.length > 1 ? `${span[0]}–${span[span.length - 1]} (${span.length} teeth)` : 'tooth ' + span[0]}.`);
+  }
+
+  const setImplant = (t, k, v) => onChange({ implants: { ...implants, [t]: { ...(implants[t] || {}), [k]: v } } });
+
+  return (
+    <div className="chart-editor">
+      {onType && <ChartTypeSwitch value={type} auto={autoType} onChange={onType} />}
+      <ToothChart type={type} chart={chart} bridges={bridges} anchor={anchor} selected={selected} onTooth={tap} labels={labels} />
+
+      <div className={'chart-hint' + (tool ? ' on' : '')} role="status">{hint}</div>
+      <div className="legend chart-tools" role="toolbar" aria-label="Chart tools">
+        {FINDINGS.map((x) => (
+          <motion.button
+            key={x.code}
+            type="button"
+            className={'lg' + (tool === x.code ? ' on' : '')}
+            aria-pressed={tool === x.code}
+            onClick={() => pick(x.code)}
+            whileTap={{ scale: 0.94 }}
+          >
+            <span className="sw" style={{ borderColor: x.color, background: tool === x.code ? x.color : x.soft }} />
+            {x.label} ({x.code})
+          </motion.button>
+        ))}
+        <motion.button type="button" className={'lg lg-bridge' + (tool === 'bridge' ? ' on' : '')} aria-pressed={tool === 'bridge'} onClick={() => pick('bridge')} whileTap={{ scale: 0.94 }}>
+          <span className="sw-bridge" style={{ background: BRIDGE_COLOR }} /> Bridge (span)
+        </motion.button>
+      </div>
+
+      {bridges.length > 0 && (
+        <div className="bridge-list">
+          <span className="muted small">Bridges:</span>
+          {bridges.map((b) => (
+            <span key={b.join('-')} className="bridge-chip">
+              {bridgeLabel(b)}
+              <button type="button" aria-label={`Remove bridge ${bridgeLabel(b)}`} title="Remove bridge" onClick={() => onChange({ bridges: bridges.filter((x) => x !== b) })}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <AnimatePresence initial={false}>
+        {(tool === 'I' || implantTeeth.length > 0) && (
+          <motion.div className="implant-panel" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
+            <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <b className="implant-title">Implant chart{implantTeeth.length ? ` · ${implantTeeth.length} implant${implantTeeth.length > 1 ? 's' : ''}` : ''}</b>
+              <div className="impl-mode" role="radiogroup" aria-label="How tapping marks implants">
+                {[['one', 'One tooth'], ['range', 'Range of teeth']].map(([k, l]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={implMode === k}
+                    className={'impl-mode-btn' + (implMode === k ? ' on' : '')}
+                    onClick={() => {
+                      setImplMode(k);
+                      setImplAnchor(null);
+                      setImplMsg('');
+                    }}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="chart-hint on" role="status" style={{ margin: '8px 2px 0' }}>
+              {implMsg || (implMode === 'one' ? 'Tap a tooth to add or remove an implant.' : 'Tap the first tooth, then the last tooth, e.g. 44 then 46. Tapping a range that already has implants removes them.')}
+            </div>
+            <ToothChart
+              type={type}
+              labels={false}
+              className="implant-view"
+              chart={Object.fromEntries(implantTeeth.map((t) => [t, ['I']]))}
+              dimOthers={(n) => implantTeeth.includes(n)}
+              anchor={implAnchor}
+              onTooth={tapImplant}
+              selected={selected}
+            />
+            {implantTeeth.length > 0 && (
+              <div className="table-scroll">
+                <table className="tbl tbl-stack implant-tbl">
+                  <thead>
+                    <tr><th>Tooth</th><th>Implant system / brand</th><th>Size (Ø × L mm)</th><th>Placed on</th><th>Stage</th></tr>
+                  </thead>
+                  <tbody>
+                    {implantTeeth.sort((a, b) => a - b).map((t) => {
+                      const im = implants[t] || {};
+                      return (
+                        <tr key={t}>
+                          <td className="time c-tooth"><span className="m-only muted small">Tooth </span>{t}</td>
+                          <td className="c-sys"><input className="input sm" defaultValue={im.system || ''} placeholder="e.g. Osstem TS III" onBlur={(e) => e.target.value !== (im.system || '') && setImplant(t, 'system', e.target.value.trim())} aria-label={`Implant system for tooth ${t}`} /></td>
+                          <td className="c-size"><input className="input sm" defaultValue={im.size || ''} placeholder="e.g. 4.0 × 10" onBlur={(e) => e.target.value !== (im.size || '') && setImplant(t, 'size', e.target.value.trim())} aria-label={`Implant size for tooth ${t}`} /></td>
+                          <td className="c-placed"><input className="input sm" type="date" value={im.placed || ''} onChange={(e) => setImplant(t, 'placed', e.target.value)} aria-label={`Placed date for tooth ${t}`} /></td>
+                          <td className="c-stage">
+                            <select className="input sm" value={im.stage || 'Planned'} onChange={(e) => setImplant(t, 'stage', e.target.value)} aria-label={`Stage for tooth ${t}`}>
+                              {IMPLANT_STAGES.map((s) => <option key={s}>{s}</option>)}
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 }

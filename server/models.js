@@ -62,11 +62,20 @@ const costSchema = new mongoose.Schema(
     type: { type: String, required: true, enum: ['material', 'lab'] },
     name: { type: String, required: true, trim: true, maxlength: 200 },
     price: { type: Number, required: true, min: 0 },
-    date: { type: String, required: true }, // YYYY-MM-DD, clinic local date
+    date: { type: String, required: true }, // YYYY-MM-DD, clinic local date (sent date for lab work)
+    // Lab work only: which patient it is for and how the lab tracks it.
+    patientId: { type: String, default: '' },
+    patientName: { type: String, default: '' },
+    lab: { type: String, default: '', maxlength: 120 },
+    ref: { type: String, default: '', maxlength: 80 },
+    tooth: { type: String, default: '', maxlength: 40 },
+    status: { type: String, default: '' }, // Sent / Received / Fitted
+    due: { type: String, default: '' }, // YYYY-MM-DD
   },
   { timestamps: true, toJSON: clean }
 );
 costSchema.index({ type: 1, createdAt: -1 });
+costSchema.index({ patientId: 1 });
 
 // Invoices (bills) in the clinic's printed format. "no" is the running Srl. No.
 const invoiceSchema = new mongoose.Schema(

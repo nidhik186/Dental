@@ -1,14 +1,64 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Badge, Icon, TiltCard } from '../components/ui.jsx';
-import { age, balance, getPatients, inr, initials } from '../data/store.js';
+import { Badge, Icon, TiltCard, useToast } from '../components/ui.jsx';
+import { age, balance, getPatients, inr, initials, planTotal, today } from '../data/store.js';
+
+// Builds a real .xlsx file of the given patients and downloads it.
+// The Excel library is loaded only when this runs, to keep the app small.
+async function exportPatientsToExcel(list) {
+  const { default: writeExcelFile } = await import('write-excel-file/browser');
+  // Excel dates have no time zone: build them at UTC midnight so the day never shifts.
+  const date = (s) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || '');
+    return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+  };
+  const lastVisit = (p) => (p.visits || []).map((v) => v.date).filter(Boolean).sort().pop() || '';
+  const columns = [
+    ['Patient ID', 12, (p) => p.id],
+    ['Name', 24, (p) => p.name],
+    ['Gender', 9, (p) => p.gender || ''],
+    ['Date of birth', 13, (p) => date(p.dob), Date],
+    ['Age', 6, (p) => (p.dob ? Number(age(p.dob)) : null), Number],
+    ['Mobile', 17, (p) => p.phone || ''],
+    ['Email', 24, (p) => p.email || ''],
+    ['Address', 30, (p) => p.address || ''],
+    ['Status', 16, (p) => p.status || ''],
+    ['Patient since', 13, (p) => date(p.since), Date],
+    ['Last visit', 13, (p) => date(lastVisit(p)), Date],
+    ['Blood group', 11, (p) => p.medical?.bloodGroup || ''],
+    ['Allergies', 20, (p) => p.medical?.allergies || ''],
+    ['Medical conditions', 26, (p) => (p.medical?.conditions || []).join(', ')],
+    ['Referred by', 16, (p) => p.referredBy || ''],
+    ['Treatment total (₹)', 16, (p) => planTotal(p), Number],
+    ['Paid (₹)', 12, (p) => Number(p.paid || 0), Number],
+    ['Balance due (₹)', 15, (p) => balance(p), Number],
+  ];
+  const header = columns.map(([h]) => ({ value: h, fontWeight: 'bold', backgroundColor: '#E3F5F3' }));
+  const rows = list.map((p) =>
+    columns.map(([, , get, type]) => {
+      const value = get(p);
+      if (value == null || value === '') return null;
+      if (type === Date) return { value, type: Date, format: 'dd/mm/yyyy' };
+      if (type === Number) return { value, type: Number, format: '#,##0' };
+      return { value: String(value), type: String }; // text, so "+91 ..." never becomes a formula
+    })
+  );
+  await writeExcelFile([header, ...rows], {
+    columns: columns.map(([, width]) => ({ width })),
+    stickyRowsCount: 1,
+    sheet: 'Patients',
+  }).toFile(`patients-${today()}.xlsx`);
+}
 
 export default function Patients() {
   const nav = useNavigate();
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
   const [list, setList] = useState([]);
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState('All');
+  const [params] = useSearchParams();
+  const [filter, setFilter] = useState(params.get('filter') === 'owes' ? 'Owes money' : 'All');
 
   useEffect(() => {
     getPatients().then(setList);
@@ -36,6 +86,25 @@ export default function Patients() {
             <Icon name="search" size={17} color="#7b8c90" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone or ID" />
           </label>
+          <button
+            className="btn"
+            style={{ height: 44 }}
+            disabled={exporting || shown.length === 0}
+            title="Download the patients shown below as an Excel file"
+            onClick={async () => {
+              setExporting(true);
+              try {
+                await exportPatientsToExcel(shown);
+                toast(`Exported ${shown.length} patient${shown.length === 1 ? '' : 's'} to Excel`);
+              } catch {
+                toast('Could not create the Excel file. Please try again.');
+              } finally {
+                setExporting(false);
+              }
+            }}
+          >
+            <Icon name="file" size={16} /> {exporting ? 'Exporting…' : `Export to Excel${shown.length !== list.length ? ` (${shown.length})` : ''}`}
+          </button>
           <motion.button className="btn btn-primary" style={{ height: 44 }} whileHover={{ y: -2 }} onClick={() => nav('/patients/new')}>
             <Icon name="plus" size={16} /> New patient
           </motion.button>

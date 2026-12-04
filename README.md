@@ -93,7 +93,7 @@ mongorestore --uri="YOUR_MONGODB_URI" --gzip --archive=dental.archive.gz --drop
 - `payments`: every payment (amount, mode, time). Feeds "Collected today" and the weekly chart.
 - `files.files` / `files.chunks` (GridFS): uploaded X-rays and documents, up to 25 MB each.
 - `invoices`: bills in the clinic's printed format (Srl. No., date, Mr./Mrs./Miss, name, the 8 treatment lines with details and amounts, total).
-- `costs`: Material costing (products bought) and Lab costing (work sent to labs), each with name, price and date.
+- `costs`: Material costing (products bought) and Lab costing (work sent to labs). Lab jobs also store the patient, lab name, lab ref no., tooth, due date and status (Sent / Received / Fitted), and show on that patient's profile.
 - `counters`: running number for patient IDs (PT-00001, ...).
 
 ## API (all under `/api`, login required when `APP_PASSWORD` is set)
@@ -114,7 +114,9 @@ mongorestore --uri="YOUR_MONGODB_URI" --gzip --archive=dental.archive.gz --drop
 | GET / POST | `/invoices`, `/invoices?patientId=` | list / create invoices (Srl. No. is automatic) |
 | GET / PATCH / DELETE | `/invoices/:id` | read / edit / delete an invoice |
 | GET / POST | `/costs/material`, `/costs/lab` | list / add a cost (name, price) |
-| DELETE | `/costs/:type/:id` | delete a cost entry |
+| PATCH / DELETE | `/costs/:type/:id` | update (e.g. lab status) / delete a cost entry |
+| GET | `/costs/lab?patientId=` | lab work for one patient |
+| GET | `/payments?from=&to=` | payments in a date range (Reports) |
 
 ## Code map
 - `server/`: `app.js` (Express app), `index.js` (long-running server), `api.js` (routes), `models.js` (schemas), `auth.js` (login), `seed.js` (demo data).

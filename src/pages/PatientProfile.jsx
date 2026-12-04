@@ -3,76 +3,51 @@ import { DOCTOR, INVOICE_ITEMS } from '../config.js';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Badge, Card, CountUp, Icon, Modal, useToast } from '../components/ui.jsx';
-import ToothChart, { ChartTypeSwitch, chartTypeFor, FINDINGS, findingLabel, marksOf, toggleMark } from '../components/ToothChart.jsx';
-import { addPayment, age, balance, createAppointment, deleteFile, getInvoices, getPatient, getPatients, getPayments, inr, initials, planTotal, saveInvoice, today, updatePatient, uploadFiles } from '../data/store.js';
+import { bridgeLabel, bridgeOf, ChartEditor, chartTypeFor, findingLabel, marksOf } from '../components/ToothChart.jsx';
+import { addPayment, age, balance, createAppointment, deleteFile, getCosts, getInvoices, getPatient, getPatients, getPayments, inr, initials, planTotal, saveInvoice, today, updateCost, updatePatient, uploadFiles } from '../data/store.js';
 import { BookModal, PatientSearch } from './Dashboard.jsx';
+import { LabTable, LabWorkModal } from './Costing.jsx';
 
 const TABS = ['Overview', 'Dental chart', 'Treatment done', 'Visits', 'X-rays & files', 'Billing'];
 const STATUS_CYCLE = ['Planned', 'In progress', 'Done'];
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 
 function DentalChartCard({ p, selected, setSelected, onUpdate, delay }) {
-  const [editMark, setEditMark] = useState(null);
   // Saved choice, otherwise picked from the patient's age.
   const chartType = p.chartType || chartTypeFor(p.dob);
   const code = marksOf(p.chart?.[selected]);
+  const bridge = bridgeOf(p.bridges, selected);
+  const implant = code.includes('I') ? p.implants?.[selected] : null;
   const note = p.toothNotes?.[selected] || (code.length ? `${findingLabel(code)} noted on examination.` : 'No findings on this tooth.');
   const history = (p.plan || []).filter((x) => String(x.tooth) === String(selected));
   return (
     <Card delay={delay}>
-      <div className="row between" style={{ flexWrap: 'wrap' }}>
-        <h3 style={{ margin: 0 }}>Dental chart</h3>
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <span className="muted small">{editMark ? 'Tap teeth to add or remove the finding' : 'Tap a tooth to see its history'}</span>
-          <button className="btn" style={{ padding: '6px 10px', fontSize: 12.5 }} onClick={() => setEditMark(editMark ? null : 'D')}>
-            {editMark ? 'Done editing' : 'Edit chart'}
-          </button>
-        </div>
-      </div>
-      <AnimatePresence>
-        {editMark && (
-          <motion.div className="legend" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} style={{ marginTop: 12, overflow: 'hidden' }}>
-            {FINDINGS.map((x) => (
-              <button key={x.code} className={'lg' + (editMark === x.code ? ' on' : '')} onClick={() => setEditMark(x.code)}>
-                <span className="sw" style={{ borderColor: x.color, background: editMark === x.code ? x.color : 'transparent' }} />
-                {x.label}
-              </button>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <div style={{ marginTop: 14 }}>
-        {<ChartTypeSwitch value={chartType} auto={p.dob ? chartTypeFor(p.dob) : null} onChange={(v) => onUpdate({ chartType: v })} />}
-        <ToothChart
-          type={chartType}
-          chart={p.chart || {}}
-          selected={selected}
-          labels={false}
-          onTooth={(n) => {
-            if (editMark) {
-              onUpdate({ chart: toggleMark(p.chart, n, editMark) });
-            }
-            setSelected(n);
-          }}
-        />
-      </div>
-      <div className="legend" style={{ marginTop: 10, marginBottom: 0, gap: 14 }}>
-        <span className="small row" style={{ gap: 6 }}><span className="sw" style={{ width: 12, height: 12, borderRadius: 4, border: '1.5px solid #c9d5d7' }} /> Healthy</span>
-        {FINDINGS.map((x) => (
-          <span key={x.code} className="small row" style={{ gap: 6 }}>
-            <span style={{ width: 12, height: 12, borderRadius: 4, border: '1.5px solid ' + x.color }} /> {x.label} ({x.code})
-          </span>
-        ))}
-      </div>
+      <h3>Dental chart</h3>
+      <ChartEditor
+        data={p}
+        onChange={onUpdate}
+        type={chartType}
+        autoType={p.dob ? chartTypeFor(p.dob) : null}
+        onType={(v) => onUpdate({ chartType: v })}
+        selected={selected}
+        onSelect={setSelected}
+        labels={false}
+      />
       <AnimatePresence mode="wait">
         {selected && (
           <motion.div key={selected} className="tooth-detail" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.25 }}>
             <motion.div className="num" initial={{ rotateY: 90 }} animate={{ rotateY: 0 }} transition={{ type: 'spring', stiffness: 200, damping: 14 }}>
               {selected}
             </motion.div>
-            <div style={{ flex: 1 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <b>Tooth {selected} · {findingLabel(code)}</b>
               <div style={{ fontSize: 14, color: 'var(--ink-2)', marginTop: 2 }}>{note}</div>
+              {bridge && <div className="small" style={{ marginTop: 4 }}>Part of bridge <b>{bridgeLabel(bridge)}</b></div>}
+              {implant && (implant.system || implant.size || implant.stage) && (
+                <div className="small" style={{ marginTop: 4 }}>
+                  Implant: {[implant.system, implant.size && implant.size + ' mm', implant.stage, implant.placed && 'placed ' + fmtDate(implant.placed)].filter(Boolean).join(' · ')}
+                </div>
+              )}
               {history.length > 0 && (
                 <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                   {history.map((h, i) => (
@@ -84,6 +59,34 @@ function DentalChartCard({ p, selected, setSelected, onUpdate, delay }) {
           </motion.div>
         )}
       </AnimatePresence>
+    </Card>
+  );
+}
+
+// Work sent to labs for this patient (shared with the Lab costing page).
+function LabCard({ p, delay }) {
+  const toast = useToast();
+  const [list, setList] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    getCosts('lab', p.id).then(setList).catch(() => setList([]));
+  }, [p.id]);
+  async function setStatus(c, status) {
+    try {
+      await updateCost('lab', c.id, { status });
+      setList((l) => l.map((x) => (x.id === c.id ? { ...x, status } : x)));
+      toast(`${c.name}: ${status}`);
+    } catch {}
+  }
+  return (
+    <Card delay={delay}>
+      <div className="row between" style={{ marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+        <h3 style={{ margin: 0 }}>Lab work</h3>
+        <button className="btn" onClick={() => setOpen(true)}><Icon name="plus" size={15} /> Send to lab</button>
+      </div>
+      {list && list.length === 0 && <div className="muted small" style={{ padding: '8px 0' }}>Nothing sent to a lab for this patient yet.</div>}
+      {list && list.length > 0 && <LabTable list={list} onStatus={setStatus} />}
+      <LabWorkModal open={open} onClose={() => setOpen(false)} patient={p} onSaved={(c) => setList((l) => [c, ...(l || [])])} />
     </Card>
   );
 }
@@ -170,17 +173,23 @@ function VisitsCard({ p, delay }) {
   );
 }
 
+const FILE_TYPES = ['Case paper', 'X-ray', 'Report', 'Photo', 'Other'];
+const fileLabel = (x) => x.category || (x.kind === 'opg' ? 'OPG' : x.kind === 'iopa' ? 'IOPA' : /pdf/.test(x.type || '') ? 'PDF' : 'File');
+
 function FilesCard({ p, setP, delay }) {
   const input = useRef();
+  const camera = useRef();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [type, setType] = useState('Case paper');
+  const [show, setShow] = useState('All');
   async function add(list) {
     const files = [...list];
     if (!files.length) return;
     setBusy(true);
     try {
-      setP(await uploadFiles(p.id, files));
-      toast(files.length + ' file(s) uploaded');
+      setP(await uploadFiles(p.id, files, type));
+      toast(`${files.length > 1 ? files.length + ' files' : files[0].name.length > 30 ? 'File' : files[0].name} added as ${type}`);
     } catch {}
     setBusy(false);
   }
@@ -191,37 +200,82 @@ function FilesCard({ p, setP, delay }) {
       toast('File deleted');
     } catch {}
   }
+  const all = p.files || [];
+  const present = FILE_TYPES.filter((t) => all.some((x) => x.category === t));
+  const shown = show === 'All' ? all : all.filter((x) => (x.category || 'Other') === show);
   return (
     <Card delay={delay}>
-      <div className="row between" style={{ marginBottom: 12 }}>
+      <div className="row between" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
         <h3 style={{ margin: 0 }}>X-rays & files</h3>
-        <button className="link" disabled={busy} onClick={() => input.current.click()}>{busy ? 'Uploading…' : 'Upload'}</button>
+        <span className="muted small">{all.length} file{all.length === 1 ? '' : 's'}</span>
+      </div>
+
+      <div className="file-add">
+        <div className="file-type" role="radiogroup" aria-label="What are you adding?">
+          {FILE_TYPES.map((t) => (
+            <button key={t} type="button" role="radio" aria-checked={type === t} className={'file-type-btn' + (type === t ? ' on' : '')} onClick={() => setType(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+        <div className="file-actions">
+          <button className="btn btn-primary" disabled={busy} onClick={() => camera.current.click()}>
+            <CameraIcon /> {busy ? 'Uploading…' : 'Take photo'}
+          </button>
+          <button className="btn" disabled={busy} onClick={() => input.current.click()}>
+            <Icon name="upload" size={16} /> Upload file
+          </button>
+        </div>
+        <div className="muted small">Adding as <b>{type}</b>. Photos are resized automatically so they upload quickly.</div>
+        {/* capture="environment" opens the back camera on phones; on computers it just opens a file picker. */}
+        <input
+          ref={camera}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => {
+            add(e.target.files);
+            e.target.value = '';
+          }}
+        />
         <input
           ref={input}
           type="file"
           multiple
           hidden
-          accept=".jpg,.jpeg,.png,.webp,.pdf,.dcm"
+          accept="image/*,.pdf,.dcm"
           onChange={(e) => {
             add(e.target.files);
             e.target.value = '';
           }}
         />
       </div>
-      <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        {(p.files || []).map((x, i) => (
-          <motion.div key={i} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: delay + i * 0.06 }} whileHover={{ y: -3 }}>
-            <a href={x.url || undefined} target="_blank" rel="noreferrer" style={{ display: 'block', cursor: x.url ? 'pointer' : 'default' }}>
+
+      {present.length > 1 && (
+        <div className="file-filter">
+          {['All', ...present].map((t) => (
+            <button key={t} type="button" className={'file-chip-btn' + (show === t ? ' on' : '')} onClick={() => setShow(t)}>{t}</button>
+          ))}
+        </div>
+      )}
+
+      {all.length === 0 && <div className="muted small" style={{ padding: '6px 0 2px' }}>No files yet. Take a photo of the case paper or upload an X-ray.</div>}
+      <div className="grid file-grid">
+        {shown.map((x, i) => (
+          <motion.div key={x.fileId || x.name + i} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(delay + i * 0.05, 0.6) }} whileHover={{ y: -3 }}>
+            <a href={x.url || undefined} target="_blank" rel="noreferrer" style={{ display: 'block', cursor: x.url ? 'pointer' : 'default', position: 'relative' }}>
               {x.url && /^image\//.test(x.type || '') ? (
                 <div className="xray" style={{ background: `#13262c url("${x.url}") center/cover` }} />
               ) : (
-                <div className="xray">{x.kind === 'opg' ? 'OPG image' : x.kind === 'iopa' ? 'IOPA image' : /pdf/.test(x.type || '') ? 'PDF' : 'File'}</div>
+                <div className="xray">{/pdf/.test(x.type || '') ? 'PDF' : fileLabel(x)}</div>
               )}
+              <span className="file-badge">{fileLabel(x)}</span>
             </a>
             <div className="row between" style={{ gap: 6, marginTop: 6 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.name}</div>
+              <div style={{ fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={x.name}>{x.name}</div>
               {x.fileId && (
-                <button aria-label={'Delete ' + x.name} onClick={() => remove(x)} style={{ border: 0, background: 'none', padding: 0, color: 'var(--ink-3)' }}>
+                <button aria-label={'Delete ' + x.name} onClick={() => remove(x)} style={{ border: 0, background: 'none', padding: 0, color: 'var(--ink-3)', cursor: 'pointer' }}>
                   <Icon name="x" size={13} />
                 </button>
               )}
@@ -236,6 +290,15 @@ function FilesCard({ p, setP, delay }) {
         </div>
       )}
     </Card>
+  );
+}
+
+function CameraIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </svg>
   );
 }
 
@@ -434,6 +497,7 @@ export default function PatientProfile() {
             <div className="grid" style={{ gap: 20 }}>
               {show('Dental chart') && <DentalChartCard p={p} selected={selected} setSelected={setSelected} onUpdate={update} delay={0.1} />}
               {show('Treatment done') && <PlanCard p={p} onUpdate={update} delay={0.18} onAdd={() => open('proc', { date: today(), tooth: '', procedure: '', cost: '' })} />}
+              {show('Treatment done') && <LabCard p={p} delay={0.22} />}
               {show('Visits') && <VisitsCard p={p} delay={0.26} />}
               {tab === 'X-rays & files' && <FilesCard p={p} setP={setP} delay={0.1} />}
               {tab === 'Billing' && <BillingCard p={p} delay={0.1} invoiceKey={invoiceKey} onPay={openPay} />}

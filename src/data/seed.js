@@ -114,7 +114,9 @@ export const seedPatients = [
   basic('PT-00132', 'Riya Gupta', 'Female', '2018-08-14', '+91 98670 12121', { status: 'New', chart: { 75: ['D'], 84: ['F'], 16: ['F'] } }),
   basic('PT-00133', 'Aarav Mehta', 'Male', '2022-05-03', '+91 98200 44556', { status: 'New', chart: { 54: ['D'], 64: ['D'], 51: ['X'] } }),
   basic('PT-00045', 'Suresh Patil', 'Male', '1968-03-03', '+91 98220 45454', {
-    plan: [{ tooth: '46', procedure: 'Implant, stage 1', status: 'In progress', cost: 32000 }],
+    chart: { 46: ['I'], 36: ['M'] },
+    implants: { 46: { system: 'Osstem TS III', size: '4.5 × 10', placed: '2026-10-20', stage: 'Healing' } },
+    plan: [{ date: '2026-10-20', tooth: '46', procedure: 'Implant, stage 1', status: 'In progress', cost: 32000 }],
     paid: 20000,
   }),
   basic('PT-00052', 'Neha Kulkarni', 'Female', '1997-10-10', '+91 98500 78787', {
@@ -122,7 +124,9 @@ export const seedPatients = [
     paid: 60500,
   }),
   basic('PT-00066', 'Arjun Desai', 'Male', '1983-05-27', '+91 98900 32323', {
-    plan: [{ tooth: '24–26', procedure: 'Bridge 24–26', status: 'In progress', cost: 21000 }],
+    chart: { 24: ['C'], 25: ['P'], 26: ['C', 'R'] },
+    bridges: [[24, 25, 26]],
+    plan: [{ date: '2026-11-18', tooth: '24–26', procedure: 'Bridge 24–26', status: 'In progress', cost: 21000 }],
     paid: 13200,
   }),
 ];
@@ -174,9 +178,10 @@ export const seedCosts = [
   { type: 'material', name: 'Gloves – box of 100 (×5)', price: 1750, day: -6 },
   { type: 'material', name: 'Local anaesthetic cartridges', price: 2400, day: -3 },
   { type: 'material', name: 'Impression material (alginate)', price: 950, day: -1 },
-  { type: 'lab', name: 'Zirconia crown 36 – Vikram Singh', price: 4500, day: -9 },
-  { type: 'lab', name: 'PFM bridge finishing – 3 units', price: 7200, day: -4 },
-  { type: 'lab', name: 'Night guard – Kavita Rao', price: 1800, day: -2 },
+  { type: 'lab', name: 'Zirconia crown', tooth: '36', price: 4500, day: -9, due: -2, status: 'Received', lab: 'Smile Dental Lab', ref: 'SDL-2231', patientId: 'PT-00077', patientName: 'Vikram Singh' },
+  { type: 'lab', name: 'PFM bridge – 3 units', tooth: '24–26', price: 7200, day: -6, due: -1, status: 'Sent', lab: 'Precision Ceramics', ref: 'PC-8812', patientId: 'PT-00066', patientName: 'Arjun Desai' },
+  { type: 'lab', name: 'Night guard', tooth: 'Upper', price: 1800, day: -2, due: 4, status: 'Sent', lab: 'Smile Dental Lab', ref: 'SDL-2290', patientId: 'PT-00089', patientName: 'Kavita Rao' },
+  { type: 'lab', name: 'Implant crown (screw-retained)', tooth: '46', price: 6500, day: -1, due: 9, status: 'Sent', lab: 'Precision Ceramics', ref: 'PC-8840', patientId: 'PT-00045', patientName: 'Suresh Patil' },
 ];
 
 export const seedInvoices = [

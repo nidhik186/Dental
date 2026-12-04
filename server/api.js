@@ -86,6 +86,21 @@ api.post('/patients/:id/payments', wrap(async (req, res) => {
   res.status(201).json(p);
 }));
 
+// Payments between two dates (inclusive, clinic time zone), for Reports.
+api.get('/payments', wrap(async (req, res) => {
+  const { from, to } = req.query;
+  if (!isDate(from) || !isDate(to)) return res.status(400).json({ error: 'Choose a date range' });
+  // Widen by a day each side, then keep exact local dates.
+  const start = new Date(new Date(from + 'T00:00:00Z').getTime() - 86400000);
+  const end = new Date(new Date(to + 'T00:00:00Z').getTime() + 2 * 86400000);
+  const rows = await Payment.find({ at: mongoose.trusted({ $gte: start, $lt: end }) }).sort({ at: 1 }).limit(10000);
+  res.json(
+    rows
+      .map((p) => ({ ...p.toJSON(), date: localDate(p.at) }))
+      .filter((p) => p.date >= from && p.date <= to)
+  );
+}));
+
 // Money collected per day for the last N days (oldest first, today last).
 api.get('/collections', wrap(async (req, res) => {
   const days = Math.min(90, Math.max(1, Number(req.query.days) || 7));
@@ -148,9 +163,45 @@ api.patch('/appointments/:id', wrap(async (req, res) => {
 // ---------- Costs: material costing & lab costing ----------
 const COST_TYPES = ['material', 'lab'];
 
+const LAB_STATUS = ['Sent', 'Received', 'Fitted'];
+// Optional lab-work fields, cleaned.
+function labFields(b = {}) {
+  return {
+    patientId: String(b.patientId || '').slice(0, 40),
+    patientName: String(b.patientName || '').trim().slice(0, 200),
+    lab: String(b.lab || '').trim().slice(0, 120),
+    ref: String(b.ref || '').trim().slice(0, 80),
+    tooth: String(b.tooth || '').trim().slice(0, 40),
+    status: LAB_STATUS.includes(b.status) ? b.status : 'Sent',
+    due: isDate(b.due) ? b.due : '',
+  };
+}
+
 api.get('/costs/:type', wrap(async (req, res) => {
   if (!COST_TYPES.includes(req.params.type)) return res.status(404).json({ error: 'Not found' });
-  res.json(await Cost.find({ type: req.params.type }).sort({ date: -1, createdAt: -1 }));
+  const filter = { type: req.params.type };
+  if (req.query.patientId) filter.patientId = String(req.query.patientId);
+  res.json(await Cost.find(filter).sort({ date: -1, createdAt: -1 }));
+}));
+
+api.patch('/costs/:type/:id', wrap(async (req, res) => {
+  const b = req.body || {};
+  const set = {};
+  if ('name' in b) set.name = String(b.name || '').trim().slice(0, 200);
+  if ('price' in b) {
+    const price = Number(b.price);
+    if (!(price >= 0) || !Number.isFinite(price)) return res.status(400).json({ error: 'Enter a price' });
+    set.price = Math.round(price * 100) / 100;
+  }
+  if ('date' in b && isDate(b.date)) set.date = b.date;
+  if (req.params.type === 'lab') {
+    const lf = labFields({ status: 'Sent', ...b });
+    for (const k of Object.keys(lf)) if (k in b) set[k] = lf[k];
+  }
+  if (set.name === '') return res.status(400).json({ error: 'Enter a name' });
+  const c = await Cost.findOneAndUpdate({ id: String(req.params.id), type: String(req.params.type) }, { $set: set }, { new: true });
+  if (!c) return res.status(404).json({ error: 'Entry not found' });
+  res.json(c);
 }));
 
 api.post('/costs/:type', wrap(async (req, res) => {
@@ -166,6 +217,7 @@ api.post('/costs/:type', wrap(async (req, res) => {
     name,
     price: Math.round(price * 100) / 100,
     date: isDate(req.body?.date) ? req.body.date : localDate(),
+    ...(type === 'lab' ? labFields(req.body) : {}),
   });
   res.status(201).json(cost);
 }));
@@ -233,7 +285,10 @@ api.delete('/invoices/:id', wrap(async (req, res) => {
 }));
 
 // ---------- Files (X-rays, reports) stored in MongoDB GridFS ----------
+const FILE_CATEGORIES = ['Case paper', 'X-ray', 'Report', 'Photo', 'Other'];
+
 api.post('/patients/:id/files', upload.array('files'), wrap(async (req, res) => {
+  const category = FILE_CATEGORIES.includes(req.body?.category) ? req.body.category : 'Other';
   const p = await Patient.findOne({ id: req.params.id });
   if (!p) return res.status(404).json({ error: 'Patient not found' });
   const added = [];
@@ -241,7 +296,7 @@ api.post('/patients/:id/files', upload.array('files'), wrap(async (req, res) => 
     const stream = bucket().openUploadStream(f.originalname, { metadata: { patientId: p.id, contentType: f.mimetype } });
     await new Promise((ok, fail) => Readable.from(f.buffer).pipe(stream).on('finish', ok).on('error', fail));
     const fileId = String(stream.id);
-    added.push({ fileId, url: `/api/files/${fileId}`, name: f.originalname, size: f.size, type: f.mimetype, date: localDate(), kind: 'file' });
+    added.push({ fileId, url: `/api/files/${fileId}`, name: f.originalname, size: f.size, type: f.mimetype, date: localDate(), kind: 'file', category });
   }
   const updated = await Patient.findOneAndUpdate({ id: p.id }, { $push: { files: { $each: added } } }, { new: true });
   res.status(201).json(updated);
