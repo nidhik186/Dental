@@ -181,6 +181,15 @@ export async function updatePatient(id, patch) {
   return delay(db.patients[i]);
 }
 
+export async function deletePatient(id) {
+  if (await isDb()) return api('/patients/' + encodeURIComponent(id), { method: 'DELETE' });
+  const db = load();
+  db.patients = db.patients.filter((p) => p.id !== id);
+  db.appointments = db.appointments.filter((a) => a.patientId !== id);
+  save(db);
+  return delay({ ok: true });
+}
+
 // ---------- Payments ----------
 export async function addPayment(id, amount, mode) {
   if (await isDb()) return api(`/patients/${encodeURIComponent(id)}/payments`, { method: 'POST', body: { amount, mode } });

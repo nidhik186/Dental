@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { DOCTOR, INVOICE_ITEMS } from '../config.js';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -59,6 +59,60 @@ function DentalChartCard({ p, selected, setSelected, onUpdate, delay }) {
           </motion.div>
         )}
       </AnimatePresence>
+    </Card>
+  );
+}
+
+// Examination findings typed on the New patient / Edit form, shown on the profile.
+function NotesCard({ p, onUpdate, delay }) {
+  const nav = useNavigate();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(p.notes || '');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setText(p.notes || ''), [p.notes]);
+  const rows = [
+    ['Chief complaint', p.dental?.complaint],
+    ['Gums & soft tissue', p.gums],
+    ['Oral hygiene', p.hygiene],
+    ['Pain level', p.dental?.pain ? `${p.dental.pain} / 10` : ''],
+    ['Last dental visit', p.dental?.lastVisit],
+    ['Previous treatments', (p.dental?.history || []).join(', ')],
+  ].filter(([, v]) => v);
+  async function save() {
+    setSaving(true);
+    try {
+      await onUpdate({ notes: text.trim() });
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Card delay={delay}>
+      <div className="row between" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+        <h3 style={{ margin: 0 }}>Diagnosis & doctor’s notes</h3>
+        <button className="link" onClick={() => nav('/patients/' + encodeURIComponent(p.id) + '/edit')}>Edit examination</button>
+      </div>
+      {editing ? (
+        <div className="grid" style={{ gap: 10 }}>
+          <textarea className="input notes-input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Diagnosis, treatment advice, observations…" autoFocus aria-label="Doctor's notes" />
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn btn-primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save notes'}</button>
+            <button className="btn" onClick={() => { setText(p.notes || ''); setEditing(false); }} disabled={saving}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className={'notes-box' + (p.notes ? '' : ' empty')} onClick={() => setEditing(true)} title="Click to edit notes">
+          {p.notes || 'No notes yet. Click to add the diagnosis or doctor’s notes.'}
+        </button>
+      )}
+      {rows.length > 0 && (
+        <dl className="kv" style={{ marginTop: 14 }}>
+          {rows.map(([k, v]) => (
+            <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>
+          ))}
+        </dl>
+      )}
     </Card>
   );
 }
@@ -460,7 +514,7 @@ export default function PatientProfile() {
             </div>
           </div>
           <div className="row prof-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <button className="btn" onClick={() => open('edit', { phone: p.phone, email: p.email, address: p.address, allergies: p.medical?.allergies || '' })}>Edit details</button>
+            <button className="btn" onClick={() => nav('/patients/' + encodeURIComponent(p.id) + '/edit')}>Edit details</button>
             <button className="btn" onClick={() => open('note', { title: '', text: '' })}>Add visit note</button>
             <button className="btn" onClick={() => nav('/invoices/new?patient=' + encodeURIComponent(p.id))}>Create invoice</button>
             <motion.button className="btn btn-primary" whileHover={{ y: -2 }} onClick={() => setModal('book')}>Book appointment</motion.button>
@@ -495,6 +549,7 @@ export default function PatientProfile() {
         <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.3 }}>
           <div className={tab === 'Overview' ? 'grid prof-grid' : 'grid'}>
             <div className="grid" style={{ gap: 20 }}>
+              {(tab === 'Overview' || tab === 'Dental chart') && <NotesCard p={p} onUpdate={update} delay={0.06} />}
               {show('Dental chart') && <DentalChartCard p={p} selected={selected} setSelected={setSelected} onUpdate={update} delay={0.1} />}
               {show('Treatment done') && <PlanCard p={p} onUpdate={update} delay={0.18} onAdd={() => open('proc', { date: today(), tooth: '', procedure: '', cost: '' })} />}
               {show('Treatment done') && <LabCard p={p} delay={0.22} />}
@@ -664,24 +719,6 @@ export default function PatientProfile() {
         </div>
       </Modal>
 
-      <Modal open={modal === 'edit'} onClose={() => setModal(null)} title="Edit details">
-        <div className="grid" style={{ gap: 12, marginTop: 10 }}>
-          <div className="field"><label>Mobile</label><input className="input" value={form.phone} onChange={setF('phone')} /></div>
-          <div className="field"><label>Email</label><input className="input" value={form.email} onChange={setF('email')} /></div>
-          <div className="field"><label>Address</label><textarea className="input" value={form.address} onChange={setF('address')} /></div>
-          <div className="field"><label>Allergies</label><input className="input" value={form.allergies} onChange={setF('allergies')} /></div>
-          <button
-            className="btn btn-primary"
-            onClick={async () => {
-              await update({ phone: form.phone, email: form.email, address: form.address, medical: { ...p.medical, allergies: form.allergies } });
-              toast('Details updated');
-              setModal(null);
-            }}
-          >
-            Save changes
-          </button>
-        </div>
-      </Modal>
     </>
   );
 }

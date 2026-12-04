@@ -240,6 +240,7 @@ export default function App() {
                 <Route path="/patients" element={<Page><Patients /></Page>} />
                 <Route path="/patients/new" element={<Page><NewPatient /></Page>} />
                 <Route path="/patients/:id" element={<Page><PatientProfile /></Page>} />
+                <Route path="/patients/:id/edit" element={<Page><NewPatient edit /></Page>} />
                 <Route path="/appointments" element={<Page><Appointments /></Page>} />
                 <Route path="/billing" element={<Page><Placeholder title="Billing" icon="bill" /></Page>} />
                 <Route path="/invoices" element={<Page><InvoiceList /></Page>} />

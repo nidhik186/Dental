@@ -47,6 +47,7 @@ export const FINDINGS = [
   { code: 'P', label: 'Pontic', color: '#b4469a', soft: '#fbe7f5' },
   { code: 'Dn', label: 'Denture', color: '#5d6b2f', soft: '#eef2dc' },
   { code: 'X', label: 'Extraction', color: '#c2410c', soft: '#ffeadb' },
+  { code: 'S', label: 'Scaling', color: '#15803d', soft: '#dcfce7' },
   { code: 'M', label: 'Missing', color: '#7b8c90', soft: 'transparent' },
 ];
 const byCode = Object.fromEntries(FINDINGS.map((f) => [f.code, f]));
@@ -266,6 +267,15 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
     setImplMsg(`${allHave ? 'Removed implants from' : 'Implants marked on'} ${span.length > 1 ? `${span[0]}–${span[span.length - 1]} (${span.length} teeth)` : 'tooth ' + span[0]}.`);
   }
 
+  // Every tooth shown for the current chart type (for full-mouth scaling).
+  const allTeeth = type === 'child' ? [...UPPER_CHILD, ...LOWER_CHILD] : type === 'mixed' ? [...UPPER, ...UPPER_CHILD, ...LOWER_CHILD, ...LOWER] : [...UPPER, ...LOWER];
+  const fullMouth = allTeeth.every((t) => marksOf(chart[t]).includes('S'));
+  function toggleFullMouth() {
+    let next = chart;
+    for (const t of allTeeth) if (marksOf(next[t]).includes('S') === fullMouth) next = toggleMark(next, t, 'S');
+    onChange({ chart: next });
+  }
+
   const setImplant = (t, k, v) => onChange({ implants: { ...implants, [t]: { ...(implants[t] || {}), [k]: v } } });
 
   return (
@@ -288,6 +298,11 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
             {x.label} ({x.code})
           </motion.button>
         ))}
+        {tool === 'S' && (
+          <motion.button type="button" className="lg lg-full" onClick={toggleFullMouth} whileTap={{ scale: 0.94 }} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}>
+            {fullMouth ? 'Remove full-mouth scaling' : '＋ Full mouth scaling'}
+          </motion.button>
+        )}
         <motion.button type="button" className={'lg lg-bridge' + (tool === 'bridge' ? ' on' : '')} aria-pressed={tool === 'bridge'} onClick={() => pick('bridge')} whileTap={{ scale: 0.94 }}>
           <span className="sw-bridge" style={{ background: BRIDGE_COLOR }} /> Bridge (span)
         </motion.button>

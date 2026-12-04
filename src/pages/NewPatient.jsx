@@ -1,12 +1,46 @@
 import { useEffect, useRef, useState } from 'react';
 import { DOCTOR } from '../config.js';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Card, Icon, Ring, useToast } from '../components/ui.jsx';
+import { Card, Icon, Modal, Ring, useToast } from '../components/ui.jsx';
 import { ChartEditor, chartTypeFor, FindingBadges, findingCount } from '../components/ToothChart.jsx';
-import { createPatient, today, uploadFiles } from '../data/store.js';
+import { createPatient, deletePatient, getPatient, today, updatePatient, uploadFiles } from '../data/store.js';
 
 const DRAFT_KEY = 'dental-new-patient-draft';
+
+// The New patient form saves itself to this browser as you type, so leaving the
+// page by mistake loses nothing. (Attached files can't be kept and must be re-added.)
+function readDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY));
+    return d && typeof d === 'object' ? d : null;
+  } catch {
+    return null;
+  }
+}
+function writeDraft(f) {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...f, files: [], savedAt: Date.now() }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+function clearDraft() {
+  try {
+    localStorage.removeItem(DRAFT_KEY);
+  } catch {}
+}
+// True once anything has been typed or ticked (so an untouched form isn't saved as a draft).
+const isBlank = (f) => JSON.stringify({ ...f, files: [], savedAt: 0 }) === JSON.stringify({ ...EMPTY, files: [], savedAt: 0 });
+const timeAgo = (t) => {
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 10) return 'just now';
+  if (s < 60) return `${s} seconds ago`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  return new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+};
 
 const EMPTY = {
   name: '', dob: '', gender: '', phone: '+91 ', email: '', occupation: '', address: '',
@@ -20,7 +54,7 @@ const EMPTY = {
 };
 
 const CONDITIONS = ['Diabetes', 'High blood pressure', 'Heart condition', 'Asthma', 'Bleeding disorder', 'Thyroid disorder', 'Pregnant / nursing', 'On blood thinners'];
-const HISTORY = ['Fillings', 'Root canal', 'Extractions', 'Braces / aligners', 'Smoking', 'Tobacco / gutkha', 'Teeth grinding', 'Sensitive teeth'];
+const HISTORY = ['Fillings', 'Root canal', 'Crown & bridge', 'Extractions', 'Braces / aligners', 'Smoking', 'Tobacco / gutkha', 'Teeth grinding', 'Sensitive teeth'];
 const STEPS = ['Personal', 'Medical history', 'Dental history', 'Examination', 'Files & consent'];
 
 function Check({ on, onClick, children }) {
@@ -59,16 +93,86 @@ function Field({ label, req, span, children, error }) {
   );
 }
 
-export default function NewPatient() {
+const STATUSES = ['New', 'Active treatment', 'Recall', 'Completed'];
+// The fields the edit form may change (files, visits, plan and payments are managed on the profile).
+const EDITABLE = ['name', 'dob', 'gender', 'phone', 'email', 'occupation', 'address', 'emergency', 'referredBy', 'medical', 'dental', 'chart', 'bridges', 'implants', 'chartType', 'gums', 'hygiene', 'notes', 'consents', 'status'];
+
+// Fills in any sections an older record is missing so the form never breaks.
+function withDefaults(p) {
+  return {
+    ...EMPTY,
+    ...p,
+    emergency: { ...EMPTY.emergency, ...(p.emergency || {}) },
+    medical: { ...EMPTY.medical, ...(p.medical || {}), conditions: p.medical?.conditions || [] },
+    dental: { ...EMPTY.dental, ...(p.dental || {}), history: p.dental?.history || [] },
+    consents: { ...EMPTY.consents, ...(p.consents || {}) },
+    chart: p.chart || {},
+    bridges: p.bridges || [],
+    implants: p.implants || {},
+    files: [],
+  };
+}
+
+// /patients/new creates a patient; /patients/:id/edit (edit = true) edits one.
+export default function NewPatient({ edit = false }) {
   const nav = useNavigate();
   const toast = useToast();
+  const { id } = useParams();
+  // Drafts written by older versions have no savedAt; treat them as restored too.
+  const [restored] = useState(() => (edit ? null : readDraft()));
   const [f, setF] = useState(() => {
-    try {
-      return { ...EMPTY, ...JSON.parse(localStorage.getItem(DRAFT_KEY)) };
-    } catch {
-      return EMPTY;
-    }
+    if (edit || !restored) return EMPTY;
+    const { savedAt, ...rest } = restored;
+    return { ...EMPTY, ...rest, files: [] };
   });
+  const [draftAt, setDraftAt] = useState(restored?.savedAt || null);
+  const [, tick] = useState(0);
+  const latest = useRef(f);
+  const done_ = useRef(false); // set once the patient is saved, so no draft is written after
+  latest.current = f;
+
+  // Auto-save: half a second after the last change, and immediately when leaving the page.
+  useEffect(() => {
+    if (edit) return;
+    // Typing again after a save means a new patient is being entered: draft again.
+    if (done_.current) {
+      if (isBlank(f)) return;
+      done_.current = false;
+    }
+    const t = setTimeout(() => {
+      if (done_.current) return;
+      if (isBlank(f)) {
+        clearDraft();
+        setDraftAt(null);
+      } else if (writeDraft(f)) setDraftAt(Date.now());
+    }, 500);
+    return () => clearTimeout(t);
+  }, [f, edit]);
+  useEffect(() => {
+    if (edit) return;
+    const flush = () => !done_.current && !isBlank(latest.current) && writeDraft(latest.current);
+    window.addEventListener('pagehide', flush);
+    const clock = setInterval(() => tick((x) => x + 1), 20000); // refresh "saved 2 min ago"
+    return () => {
+      flush();
+      window.removeEventListener('pagehide', flush);
+      clearInterval(clock);
+    };
+  }, [edit]);
+  const [loaded, setLoaded] = useState(!edit);
+  const [missing, setMissing] = useState(false);
+  const [del, setDel] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!edit) return;
+    getPatient(id).then((p) => {
+      if (!p) return setMissing(true);
+      setF(withDefaults(p));
+      setLoaded(true);
+    });
+  }, [edit, id]);
   const [errors, setErrors] = useState({});
   const [active, setActive] = useState(0);
   const [over, setOver] = useState(false);
@@ -86,7 +190,7 @@ export default function NewPatient() {
     );
     refs.current.forEach((r) => r && io.observe(r));
     return () => io.disconnect();
-  }, []);
+  }, [loaded]);
 
   const set = (path, value) => {
     setF((s) => {
@@ -140,6 +244,17 @@ export default function NewPatient() {
       return;
     }
     setSaving(true);
+    if (edit) {
+      try {
+        const patch = Object.fromEntries(EDITABLE.filter((k) => k in f).map((k) => [k, f[k]]));
+        await updatePatient(id, patch);
+        toast('Patient details saved');
+        nav('/patients/' + id);
+      } catch {
+        setSaving(false);
+      }
+      return;
+    }
     let p;
     try {
       p = await createPatient({
@@ -153,25 +268,61 @@ export default function NewPatient() {
       setSaving(false);
       return;
     }
-    localStorage.removeItem(DRAFT_KEY);
+    // Saved: stop drafting, forget the draft and empty the form.
+    done_.current = true;
+    clearDraft();
+    rawFiles.current = [];
+    setF(EMPTY);
+    setDraftAt(null);
     toast(`${p.name} saved as ${p.id}`);
     nav('/patients/' + p.id);
   }
 
   const sec = (i) => ({ ref: (el) => (refs.current[i] = el), 'data-i': i, className: 'section', delay: 0.05 + i * 0.06 });
 
+  async function removePatient() {
+    setDeleting(true);
+    try {
+      await deletePatient(id);
+      toast(`${f.name} (${id}) deleted`);
+      nav('/patients', { replace: true });
+    } catch {
+      setDeleting(false);
+    }
+  }
+
+  if (missing)
+    return (
+      <div className="empty-hero">
+        <h2>Patient not found</h2>
+        <Link to="/patients" className="link">Back to patients</Link>
+      </div>
+    );
+  if (!loaded) return <div className="muted" style={{ padding: 40 }}>Loading…</div>;
+
   return (
     <div className="form-wrap">
-      <Link to="/patients" className="link small" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-        <Icon name="arrowLeft" size={14} /> Patients
+      <Link to={edit ? '/patients/' + id : '/patients'} className="link small" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <Icon name="arrowLeft" size={14} /> {edit ? 'Back to profile' : 'Patients'}
       </Link>
       <div className="page-head" style={{ marginBottom: 10, marginTop: 6 }}>
         <div>
-          <h1>New patient</h1>
-          <div className="muted" style={{ marginTop: 4, fontSize: 14 }}>Fill what you know now. Only fields marked * are required to save.</div>
+          <h1>{edit ? 'Edit patient' : 'New patient'}</h1>
+          <div className="muted" style={{ marginTop: 4, fontSize: 14 }}>
+            {edit ? `${f.name} · ${id}. Change anything below, then press Save changes.` : 'Fill what you know now. Only fields marked * are required to save.'}
+          </div>
         </div>
-        <span className="badge b-done">Patient ID assigned on save</span>
+        <span className="badge b-done">{edit ? id : 'Patient ID assigned on save'}</span>
       </div>
+
+      {!edit && restored && !isBlank(f) && (
+        <div className="draft-banner" role="status">
+          <Icon name="check" size={16} />
+          <span>
+            Your unfinished form was restored{restored.savedAt ? ` (last saved ${timeAgo(restored.savedAt)})` : ''}. Attached files, if any, need to be added again.
+          </span>
+        </div>
+      )}
 
       <div className="steps">
         {STEPS.map((s, i) => (
@@ -196,7 +347,13 @@ export default function NewPatient() {
           <Field label="Mobile number" req error={errors.phone}><input {...bind('phone')} inputMode="tel" /></Field>
           <Field label="Email"><input type="email" {...bind('email')} placeholder="name@example.com" /></Field>
           <Field label="Occupation"><input {...bind('occupation')} /></Field>
-          <div />
+          {edit ? (
+            <Field label="Status">
+              <select {...bind('status')}>{[...new Set([...STATUSES, f.status].filter(Boolean))].map((s) => <option key={s}>{s}</option>)}</select>
+            </Field>
+          ) : (
+            <div />
+          )}
           <div />
           <Field label="Address" span={4}><textarea {...bind('address')} placeholder="House, street, area, city, PIN" /></Field>
           <Field label="Emergency contact name"><input {...bind('emergency.name')} /></Field>
@@ -298,8 +455,9 @@ export default function NewPatient() {
 
       {/* 5 Files */}
       <Card {...sec(4)}>
-        <h2>5 · X-rays, files & consent</h2>
-        <div className="desc">Attach X-rays, intraoral photos or old reports.</div>
+        <h2>5 · {edit ? 'Consent' : 'X-rays, files & consent'}</h2>
+        <div className="desc">{edit ? 'X-rays, case papers and photos are added on the profile under “X-rays & files”.' : 'Attach X-rays, intraoral photos or old reports.'}</div>
+        {!edit && <>
         <div
           className={'dropzone' + (over ? ' over' : '')}
           onClick={() => fileInput.current.click()}
@@ -330,7 +488,8 @@ export default function NewPatient() {
             ))}
           </AnimatePresence>
         </div>
-        <div className="grid" style={{ gap: 10 }}>
+        </>}
+        <div className="grid" style={{ gap: 10, marginTop: edit ? 6 : 0 }}>
           <Check on={f.consents.confirmed} onClick={() => set('consents.confirmed', !f.consents.confirmed)}>Patient confirms the medical information above is correct</Check>
           <Check on={f.consents.examination} onClick={() => set('consents.examination', !f.consents.examination)}>Patient consents to examination, X-rays and storing these records</Check>
           <Check on={f.consents.reminders} onClick={() => set('consents.reminders', !f.consents.reminders)}>Send appointment reminders on WhatsApp / SMS</Check>
@@ -340,22 +499,66 @@ export default function NewPatient() {
       <motion.div className="form-actions" initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.5, type: 'spring', stiffness: 200, damping: 22 }}>
         <div className="progress-ring">
           <Ring pct={done / 3} />
-          {done === 3 ? 'Ready to save' : `${done} of 3 required fields`}
+          <span>
+            {done === 3 ? 'Ready to save' : `${done} of 3 required fields`}
+            {!edit && draftAt && <span className="draft-note"> · Draft saved {timeAgo(draftAt)}</span>}
+          </span>
         </div>
         <button className="btn" style={{ border: 0 }} onClick={() => nav(-1)}>Cancel</button>
-        <button
-          className="btn"
-          onClick={() => {
-            localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...f, files: [] }));
-            toast('Draft saved');
-          }}
-        >
-          Save draft
-        </button>
+        {!edit && !isBlank(f) && (
+          <button
+            className="btn"
+            onClick={() => {
+              if (!confirm('Clear the whole form and start a new patient from scratch?')) return;
+              done_.current = false;
+              clearDraft();
+              rawFiles.current = [];
+              setF(EMPTY);
+              setErrors({});
+              setDraftAt(null);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          >
+            Start fresh
+          </button>
+        )}
         <motion.button className="btn btn-primary" onClick={save} disabled={saving} whileTap={{ scale: 0.95 }}>
-          {saving ? 'Saving…' : 'Save patient'}
+          {saving ? 'Saving…' : edit ? 'Save changes' : 'Save patient'}
         </motion.button>
       </motion.div>
+
+      {edit && (
+        <Card className="danger-zone" delay={0.4}>
+          <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h3 style={{ margin: 0 }}>Delete this patient</h3>
+              <div className="muted small" style={{ marginTop: 4, maxWidth: 560 }}>
+                Removes {f.name}’s record, appointments and uploaded files for good. Payments, invoices and lab entries stay in the accounts.
+              </div>
+            </div>
+            <button className="btn btn-danger" onClick={() => { setConfirmText(''); setDel(true); }}>Delete patient</button>
+          </div>
+        </Card>
+      )}
+
+      <Modal open={del} onClose={() => !deleting && setDel(false)} title="Delete patient?">
+        <div className="grid" style={{ gap: 12, marginTop: 8 }}>
+          <div>
+            This permanently deletes <b>{f.name}</b> ({id}): their details, dental chart, treatment list, appointments and uploaded files. <b>This cannot be undone.</b>
+          </div>
+          <div className="muted small">Payments, invoices and lab entries are kept for your accounts.</div>
+          <div className="field">
+            <label htmlFor="del-confirm">Type <b>{id}</b> to confirm</label>
+            <input id="del-confirm" className="input" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoComplete="off" autoFocus placeholder={id} />
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn" style={{ flex: 1 }} onClick={() => setDel(false)} disabled={deleting}>Keep patient</button>
+            <button className="btn btn-danger" style={{ flex: 1 }} disabled={confirmText.trim().toUpperCase() !== String(id).toUpperCase() || deleting} onClick={removePatient}>
+              {deleting ? 'Deleting…' : 'Delete for good'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
