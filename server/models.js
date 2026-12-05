@@ -49,8 +49,13 @@ const paymentSchema = new mongoose.Schema(
     amount: { type: Number, required: true, min: 1 },
     mode: { type: String, default: 'Cash' },
     at: { type: Date, default: Date.now },
+    note: { type: String, default: '', maxlength: 200 },
   },
-  { timestamps: true, toJSON: clean }
+  {
+    timestamps: true,
+    // payId lets the Billing page edit or delete one payment.
+    toJSON: { versionKey: false, transform: (_d, ret) => ({ ...ret, payId: String(ret._id), _id: undefined }) },
+  }
 );
 paymentSchema.index({ at: 1 });
 paymentSchema.index({ patientId: 1 });

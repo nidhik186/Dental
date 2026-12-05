@@ -66,6 +66,23 @@ api.post('/patients', wrap(async (req, res) => {
   res.status(201).json(p);
 }));
 
+// Deletes the patient record, their appointments and their uploaded files.
+// Payments, invoices and lab entries are kept for the clinic's accounts.
+api.delete('/patients/:id', wrap(async (req, res) => {
+  const id = String(req.params.id);
+  const p = await Patient.findOneAndDelete({ id });
+  if (!p) return res.status(404).json({ error: 'Patient not found' });
+  const appts = await Appointment.deleteMany({ patientId: id });
+  let files = 0;
+  for (const f of await bucket().find({ 'metadata.patientId': id }).toArray()) {
+    try {
+      await bucket().delete(f._id);
+      files++;
+    } catch {}
+  }
+  res.json({ ok: true, appointments: appts.deletedCount, files });
+}));
+
 api.patch('/patients/:id', wrap(async (req, res) => {
   const p = await Patient.findOneAndUpdate({ id: req.params.id }, { $set: strip(req.body) }, { new: true, runValidators: true });
   if (!p) return res.status(404).json({ error: 'Patient not found' });
@@ -82,8 +99,69 @@ api.post('/patients/:id/payments', wrap(async (req, res) => {
   if (!(amount > 0)) return res.status(400).json({ error: 'Enter an amount' });
   const p = await Patient.findOneAndUpdate({ id: req.params.id }, { $inc: { paid: amount } }, { new: true });
   if (!p) return res.status(404).json({ error: 'Patient not found' });
-  await Payment.create({ patientId: p.id, name: p.name, amount, mode: String(req.body.mode || 'Cash') });
+  await Payment.create({
+    patientId: p.id,
+    name: p.name,
+    amount,
+    mode: PAY_MODES.includes(req.body.mode) ? req.body.mode : 'Cash',
+    note: String(req.body.note || '').slice(0, 200),
+    // A past date (e.g. entering yesterday's payment) is stored at noon clinic time.
+    ...(isDate(req.body.date) && req.body.date < localDate() ? { at: atNoon(req.body.date) } : {}),
+  });
   res.status(201).json(p);
+}));
+
+const PAY_MODES = ['UPI', 'Cash', 'Card', 'Bank transfer'];
+const atNoon = (d) => new Date(new Date(d + 'T12:00:00Z').getTime() - tzOffsetMs(d));
+// Offset of the clinic time zone from UTC on a date, in ms (e.g. +5:30 for India).
+function tzOffsetMs(d) {
+  const t = new Date(d + 'T12:00:00Z');
+  const local = new Date(t.toLocaleString('en-US', { timeZone: TZ }));
+  const utc = new Date(t.toLocaleString('en-US', { timeZone: 'UTC' }));
+  return local - utc;
+}
+const payObjectId = (s) => {
+  try {
+    return new mongoose.Types.ObjectId(String(s));
+  } catch {
+    return null;
+  }
+};
+
+// Correct a payment. The patient's total paid moves by the difference.
+api.patch('/payments/:payId', wrap(async (req, res) => {
+  const _id = payObjectId(req.params.payId);
+  const pay = _id && (await Payment.findById(_id));
+  if (!pay) return res.status(404).json({ error: 'Payment not found' });
+  const b = req.body || {};
+  const set = {};
+  if ('amount' in b) {
+    const amount = Math.round(Number(b.amount));
+    if (!(amount > 0)) return res.status(400).json({ error: 'Enter an amount' });
+    set.amount = amount;
+  }
+  if ('mode' in b && PAY_MODES.includes(b.mode)) set.mode = b.mode;
+  if ('note' in b) set.note = String(b.note || '').slice(0, 200);
+  if ('date' in b && isDate(b.date) && b.date <= localDate() && b.date !== localDate(pay.at)) set.at = atNoon(b.date);
+  const diff = 'amount' in set ? set.amount - pay.amount : 0;
+  const updated = await Payment.findByIdAndUpdate(_id, { $set: set }, { new: true });
+  if (diff) await Patient.updateOne({ id: pay.patientId }, { $inc: { paid: diff } });
+  res.json({ ...updated.toJSON(), date: localDate(updated.at) });
+}));
+
+// Remove a payment entered by mistake; the patient's total paid goes down.
+api.delete('/payments/:payId', wrap(async (req, res) => {
+  const _id = payObjectId(req.params.payId);
+  const pay = _id && (await Payment.findByIdAndDelete(_id));
+  if (!pay) return res.status(404).json({ error: 'Payment not found' });
+  await Patient.updateOne({ id: pay.patientId }, { $inc: { paid: -pay.amount } });
+  res.status(204).end();
+}));
+
+// When each patient last paid (for the dues list).
+api.get('/payments-last', wrap(async (_req, res) => {
+  const rows = await Payment.aggregate([{ $group: { _id: '$patientId', at: { $max: '$at' } } }]);
+  res.json(Object.fromEntries(rows.map((r) => [r._id, localDate(r.at)])));
 }));
 
 // Payments between two dates (inclusive, clinic time zone), for Reports.

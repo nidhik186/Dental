@@ -1051,3 +1051,106 @@ span.inv-title { cursor: default; }
 .notes-box.empty { color: var(--ink-3); font-style: italic; background: var(--surface-2); border-color: var(--line); border-style: dashed; }
 .notes-box:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
 .notes-input { min-height: 120px; }
+
+/* Visit history: edit / delete */
+.tl-actions { display: flex; gap: 4px; flex: none; }
+.tl-actions button { border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--brand); padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+.tl-actions button:hover { background: var(--brand-soft); }
+.tl-actions button.danger { color: var(--ink-3); }
+.tl-actions button.danger:hover { color: var(--red); background: var(--red-soft); }
+
+/* Shown for a moment while a page's code loads */
+.page-loading { display: flex; gap: 8px; justify-content: center; padding: 80px 0; }
+.page-loading span { width: 10px; height: 10px; border-radius: 50%; background: var(--brand-2); animation: pl 0.9s ease-in-out infinite; }
+.page-loading span:nth-child(2) { animation-delay: .15s; }
+.page-loading span:nth-child(3) { animation-delay: .3s; }
+@keyframes pl { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
+
+/* Doctor's notes list */
+.notes-tbl .c-note { white-space: pre-wrap; line-height: 1.55; font-size: 14.5px; }
+.note-tag { display: inline-block; margin-top: 4px; font-size: 10.5px; font-weight: 700; color: #8a6d12; background: #fff6d6; border: 1px solid #f0e3b6; border-radius: 999px; padding: 1px 7px; }
+.exam-details { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+@media (max-width: 820px) {
+  .notes-tbl tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "date act" "note note"; }
+  .notes-tbl .c-date { grid-area: date; }
+  .notes-tbl .c-act { grid-area: act; }
+  .notes-tbl .c-note { grid-area: note; }
+}
+
+/* ---------- Billing ---------- */
+.bill-tabs { display: inline-flex; margin-bottom: 18px; }
+.bill-filters { padding: 12px; margin-bottom: 18px; display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+.bill-custom { gap: 10px; }
+.bill-custom .field { min-width: 150px; }
+.bill-search { max-width: 280px; }
+.bill-kpis { grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr)); margin-bottom: 18px; }
+.dues-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mode-card { text-align: left; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; border-top: 4px solid var(--c); }
+.mode-card b { font-size: 20px; letter-spacing: -0.02em; }
+.mode-card .mode-name { font-size: 13px; font-weight: 600; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+.mode-card.on { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); }
+.mode-card:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+.mode-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); display: inline-block; }
+.mode-card .mode-dot { display: none; }
+.mode-pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; color: var(--c); background: color-mix(in srgb, var(--c) 12%, #fff); }
+.plink { color: var(--ink); text-decoration: none; }
+.plink:hover { color: var(--brand); text-decoration: underline; }
+.wa-btn { background: #25d366; border-color: #25d366; color: #fff; text-decoration: none; padding: 7px 12px; font-size: 13px; }
+.wa-btn:hover { background: #1ebe5b; }
+.dues-tbl .btn-primary { padding: 7px 14px; font-size: 13px; }
+.slip-head { display: none; }
+.slip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.slip-total { font-size: 32px; font-weight: 800; letter-spacing: -0.03em; }
+.slip-modes { width: 100%; border-collapse: collapse; margin-top: 10px; }
+.slip-modes td { padding: 8px 4px; border-top: 1px solid var(--line); font-size: 14px; }
+.slip-modes .mode-dot { margin-right: 4px; }
+.slip-sum td { border-top: 2px solid var(--ink) !important; }
+.slip-sign { margin-top: 28px; font-size: 13px; }
+@media (max-width: 1100px) {
+  .bill-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bill-kpis > .kpi:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 820px) {
+  .bill-tabs { display: flex; width: 100%; }
+  .bill-tabs .tab { flex: 1; }
+  .bill-search { max-width: none; width: 100%; }
+  .bill-custom { width: 100%; }
+  .bill-custom .field { flex: 1; min-width: 0; }
+  .slip-grid { grid-template-columns: 1fr; }
+  .mode-card b { font-size: 17px; }
+  .pay-tbl tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name amt" "date mode" "note act"; }
+  .pay-tbl .c-name { grid-area: name; } .pay-tbl .c-amt { grid-area: amt; } .pay-tbl .c-date { grid-area: date; }
+  .pay-tbl .c-mode { grid-area: mode; justify-self: end; } .pay-tbl .c-note { grid-area: note; } .pay-tbl .c-act { grid-area: act; }
+  .dues-tbl tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name amt" "for last" "act act"; }
+  .dues-tbl .c-name { grid-area: name; } .dues-tbl .c-amt { grid-area: amt; } .dues-tbl .c-for { grid-area: for; }
+  .dues-tbl .c-last { grid-area: last; text-align: right; } .dues-tbl .c-act { grid-area: act; }
+  .dues-tbl .c-act .row { justify-content: stretch !important; } .dues-tbl .c-act .btn { flex: 1; justify-content: center; }
+}
+@media print {
+  body.print-slip * { visibility: hidden; }
+  body.print-slip .closing-slip, body.print-slip .closing-slip * { visibility: visible; }
+  body.print-slip .closing-slip { position: absolute; left: 0; top: 0; width: 100%; }
+  body.print-slip .slip-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 14px; font-size: 14px; }
+  body.print-slip .slip-head b { font-size: 18px; }
+  body.print-slip .card { border: 1px solid #bbb; break-inside: avoid; }
+  body.print-slip .glow { display: none; }
+}
+@media (max-width: 820px) { .tbl.slip-list { min-width: 0; } .slip-list th, .slip-list td { padding: 9px 6px; font-size: 13px; } .slip-list .pid { display: none; } }
+
+/* Planned = estimate, not in the bill */
+.plan-tbl tr.is-planned td { color: var(--ink-2); }
+.plan-tbl tr.is-planned .c-proc { font-style: italic; }
+.est-tag { font-size: 10.5px; font-weight: 700; color: #8a6d12; text-transform: uppercase; letter-spacing: .04em; }
+.plan-totals { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: baseline; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.plan-totals > div { display: flex; flex-direction: column; gap: 2px; }
+.plan-totals b { font-size: 17px; }
+.plan-totals .planned b { color: #8a6d12; }
+.plan-totals .plan-tip { flex-basis: 100%; }
+.estimate-note { margin: 10px 0 2px; font-size: 13px; color: #8a6d12; background: #fff8e1; border: 1px solid #f0e3b6; border-radius: 10px; padding: 7px 10px; }
+.proc-status { display: flex; flex-wrap: wrap; gap: 6px; }
+.proc-status-btn { border: 1px solid var(--line); background: #fff; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 7px 12px; border-radius: 999px; cursor: pointer; }
+.proc-status-btn.on { border-color: var(--brand-2); background: var(--brand-soft); color: var(--brand); }
+@media (max-width: 820px) {
+  .plan-tbl tr { grid-template-columns: auto minmax(0, 1fr) auto 28px; grid-template-areas: "proc proc cost del" "tooth date status status"; }
+  .plan-tbl .c-del { grid-area: del; align-self: start; }
+}

@@ -21,7 +21,7 @@ export function connectDb() {
   if (mongoose.connection.readyState === 1) return Promise.resolve(true);
   if (!connecting) {
     connecting = mongoose
-      .connect(URI, { serverSelectionTimeoutMS: 8000, maxPoolSize: 5, dbName: DB_NAME })
+      .connect(URI, { serverSelectionTimeoutMS: 8000, maxPoolSize: 5, dbName: DB_NAME, autoIndex: !process.env.VERCEL })
       .then(() => true)
       .catch((e) => {
         console.error('MongoDB connection failed:', e.message);

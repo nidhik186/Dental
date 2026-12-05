@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Badge, Card, CountUp, Icon, Modal, useToast } from '../components/ui.jsx';
 import { bridgeLabel, bridgeOf, ChartEditor, chartTypeFor, findingLabel, marksOf } from '../components/ToothChart.jsx';
-import { addPayment, age, balance, createAppointment, deleteFile, getCosts, getInvoices, getPatient, getPatients, getPayments, inr, initials, planTotal, saveInvoice, today, updateCost, updatePatient, uploadFiles } from '../data/store.js';
+import { addPayment, age, balance, createAppointment, deleteFile, getCosts, getInvoices, getPatient, getPatients, getPayments, estimateTotal, inr, initials, planTotal, saveInvoice, today, updateCost, updatePatient, uploadFiles } from '../data/store.js';
 import { BookModal, PatientSearch } from './Dashboard.jsx';
 import { LabTable, LabWorkModal } from './Costing.jsx';
 
@@ -63,14 +63,18 @@ function DentalChartCard({ p, selected, setSelected, onUpdate, delay }) {
   );
 }
 
-// Examination findings typed on the New patient / Edit form, shown on the profile.
+// Doctor's notes: a dated list (patient.doctorNotes). The note typed on the
+// New patient form (patient.notes) is shown as the first, "Examination", entry.
 function NotesCard({ p, onUpdate, delay }) {
   const nav = useNavigate();
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(p.notes || '');
-  const [saving, setSaving] = useState(false);
-  useEffect(() => setText(p.notes || ''), [p.notes]);
-  const rows = [
+  const toast = useToast();
+  const [modal, setModal] = useState(null); // { key, date, text } ; key null = new note
+  const [busy, setBusy] = useState(false);
+  const entries = [
+    ...(p.doctorNotes || []).map((n) => ({ ...n, key: n.id })),
+    ...(p.notes ? [{ key: 'exam', date: p.since || '', text: p.notes, doctor: DOCTOR, exam: true }] : []),
+  ].sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')));
+  const details = [
     ['Chief complaint', p.dental?.complaint],
     ['Gums & soft tissue', p.gums],
     ['Oral hygiene', p.hygiene],
@@ -78,41 +82,92 @@ function NotesCard({ p, onUpdate, delay }) {
     ['Last dental visit', p.dental?.lastVisit],
     ['Previous treatments', (p.dental?.history || []).join(', ')],
   ].filter(([, v]) => v);
+
   async function save() {
-    setSaving(true);
+    const text = (modal.text || '').trim();
+    if (!text) return toast('Write the note first');
+    setBusy(true);
     try {
-      await onUpdate({ notes: text.trim() });
-      setEditing(false);
+      if (modal.key === 'exam') await onUpdate({ notes: text });
+      else if (modal.key) await onUpdate({ doctorNotes: (p.doctorNotes || []).map((n) => (n.id === modal.key ? { ...n, date: modal.date, text } : n)) });
+      else await onUpdate({ doctorNotes: [{ id: 'N' + Date.now().toString(36), date: modal.date || today(), text, doctor: DOCTOR }, ...(p.doctorNotes || [])] });
+      toast(modal.key ? 'Note updated' : 'Note added');
+      setModal(null);
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   }
+  async function remove(e) {
+    if (!confirm(`Delete this note from ${fmtDate(e.date) || 'the examination'}?`)) return;
+    if (e.exam) await onUpdate({ notes: '' });
+    else await onUpdate({ doctorNotes: (p.doctorNotes || []).filter((n) => n.id !== e.key) });
+    toast('Note deleted');
+  }
+
   return (
     <Card delay={delay}>
-      <div className="row between" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-        <h3 style={{ margin: 0 }}>Diagnosis & doctor’s notes</h3>
-        <button className="link" onClick={() => nav('/patients/' + encodeURIComponent(p.id) + '/edit')}>Edit examination</button>
+      <div className="row between" style={{ marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+        <h3 style={{ margin: 0 }}>Doctor’s notes</h3>
+        <button className="btn" onClick={() => setModal({ key: null, date: today(), text: '' })}><Icon name="plus" size={15} /> Add note</button>
       </div>
-      {editing ? (
-        <div className="grid" style={{ gap: 10 }}>
-          <textarea className="input notes-input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Diagnosis, treatment advice, observations…" autoFocus aria-label="Doctor's notes" />
-          <div className="row" style={{ gap: 8 }}>
-            <button className="btn btn-primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save notes'}</button>
-            <button className="btn" onClick={() => { setText(p.notes || ''); setEditing(false); }} disabled={saving}>Cancel</button>
-          </div>
+      {entries.length === 0 && <div className="muted small" style={{ padding: '8px 0' }}>No notes yet.</div>}
+      {entries.length > 0 && (
+        <div className="table-scroll">
+          <table className="tbl tbl-stack notes-tbl">
+            <thead>
+              <tr><th>Date</th><th>Note</th><th style={{ width: 110 }} /></tr>
+            </thead>
+            <tbody>
+              {entries.map((e) => (
+                <tr key={e.key}>
+                  <td className="muted small c-date" style={{ whiteSpace: 'nowrap', verticalAlign: 'top' }}>
+                    {fmtDate(e.date) || '—'}
+                    {e.exam && <div><span className="note-tag">Examination</span></div>}
+                  </td>
+                  <td className="c-note">{e.text}</td>
+                  <td className="c-act" style={{ verticalAlign: 'top' }}>
+                    <div className="tl-actions" style={{ justifyContent: 'flex-end' }}>
+                      <button type="button" onClick={() => setModal({ key: e.key, date: e.date || today(), text: e.text })}>Edit</button>
+                      <button type="button" className="danger" onClick={() => remove(e)}>Delete</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      ) : (
-        <button type="button" className={'notes-box' + (p.notes ? '' : ' empty')} onClick={() => setEditing(true)} title="Click to edit notes">
-          {p.notes || 'No notes yet. Click to add the diagnosis or doctor’s notes.'}
-        </button>
       )}
-      {rows.length > 0 && (
-        <dl className="kv" style={{ marginTop: 14 }}>
-          {rows.map(([k, v]) => (
-            <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>
-          ))}
-        </dl>
+      {details.length > 0 && (
+        <div className="exam-details">
+          <div className="row between" style={{ marginBottom: 6 }}>
+            <b className="small">Examination findings</b>
+            <button className="link" onClick={() => nav('/patients/' + encodeURIComponent(p.id) + '/edit')}>Edit</button>
+          </div>
+          <dl className="kv">
+            {details.map(([k, v]) => (
+              <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>
+            ))}
+          </dl>
+        </div>
       )}
+
+      <Modal open={Boolean(modal)} onClose={() => !busy && setModal(null)} title={modal?.key ? 'Edit note' : 'Add note'}>
+        {modal && (
+          <div className="grid" style={{ gap: 12, marginTop: 10 }}>
+            {modal.key !== 'exam' && (
+              <div className="field" style={{ maxWidth: 200 }}>
+                <label htmlFor="note-date">Date</label>
+                <input id="note-date" type="date" className="input" value={modal.date} max={today()} onChange={(e) => setModal({ ...modal, date: e.target.value })} />
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="note-text">Note</label>
+              <textarea id="note-text" className="input notes-input" value={modal.text} onChange={(e) => setModal({ ...modal, text: e.target.value })} placeholder="Diagnosis, advice, observations…" autoFocus />
+            </div>
+            <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : modal.key ? 'Save note' : 'Add note'}</button>
+          </div>
+        )}
+      </Modal>
     </Card>
   );
 }
@@ -146,6 +201,13 @@ function LabCard({ p, delay }) {
 }
 
 function PlanCard({ p, onUpdate, delay, onAdd }) {
+  const done = planTotal(p);
+  const estimate = estimateTotal(p);
+  async function removeRow(i) {
+    const x = p.plan[i];
+    if (!confirm(`Remove “${x.procedure}”${x.tooth && x.tooth !== 'All' ? ' (tooth ' + x.tooth + ')' : ''} from the list?`)) return;
+    onUpdate({ plan: p.plan.filter((_, j) => j !== i) });
+  }
   return (
     <Card delay={delay}>
       <div className="row between" style={{ marginBottom: 8 }}>
@@ -155,12 +217,12 @@ function PlanCard({ p, onUpdate, delay, onAdd }) {
       <div className="table-scroll">
         <table className="tbl tbl-stack plan-tbl">
           <thead>
-            <tr><th>Date</th><th>Tooth</th><th>Procedure</th><th>Status</th><th className="right">Cost</th></tr>
+            <tr><th>Date</th><th>Tooth</th><th>Procedure</th><th>Status</th><th className="right">Cost</th><th style={{ width: 36 }} /></tr>
           </thead>
           <tbody>
             <AnimatePresence initial={false}>
               {(p.plan || []).map((x, i) => (
-                <motion.tr key={i + x.procedure} layout initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0, transition: { delay: delay + i * 0.05 } }}>
+                <motion.tr key={i + x.procedure} className={x.status === 'Planned' ? 'is-planned' : ''} layout initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0, transition: { delay: delay + i * 0.05 } }}>
                   <td className={'plan-date c-date' + (x.date ? '' : ' empty')}>
                     {!x.date && <span className="plan-date-hint">Add date</span>}
                     <input
@@ -196,7 +258,15 @@ function PlanCard({ p, onUpdate, delay, onAdd }) {
                       <Badge>{x.status}</Badge>
                     </button>
                   </td>
-                  <td className="right c-cost" style={{ fontVariantNumeric: 'tabular-nums' }}>{inr(x.cost)}</td>
+                  <td className="right c-cost" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {inr(x.cost)}
+                    {x.status === 'Planned' && <div className="est-tag">estimate</div>}
+                  </td>
+                  <td className="c-del">
+                    <button className="icon-btn" onClick={() => removeRow(i)} aria-label={`Remove ${x.procedure}`} title="Remove">
+                      <Icon name="x" size={15} />
+                    </button>
+                  </td>
                 </motion.tr>
               ))}
             </AnimatePresence>
@@ -204,25 +274,82 @@ function PlanCard({ p, onUpdate, delay, onAdd }) {
         </table>
         {!p.plan?.length && <div className="muted small" style={{ padding: 12 }}>No procedures added yet.</div>}
       </div>
+      {p.plan?.length > 0 && (
+        <div className="plan-totals">
+          <div><span className="muted small">Treatment cost (in bill)</span><b>{inr(done)}</b></div>
+          {estimate > 0 && <div className="planned"><span className="muted small">Planned estimate (not in bill)</span><b>{inr(estimate)}</b></div>}
+          <div className="muted small plan-tip">Click a status to change it. Planned items count towards the bill once they’re In progress or Done.</div>
+        </div>
+      )}
     </Card>
   );
 }
 
-function VisitsCard({ p, delay }) {
+function VisitsCard({ p, delay, onUpdate, onAdd }) {
+  const toast = useToast();
+  const [editing, setEditing] = useState(null); // index of the visit being edited
+  const [form, setForm] = useState({});
+  const [busy, setBusy] = useState(false);
+  const visits = p.visits || [];
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const open = (i) => {
+    setForm({ date: visits[i].date || today(), doctor: visits[i].doctor || DOCTOR, title: visits[i].title || '', text: visits[i].text || '' });
+    setEditing(i);
+  };
+  // Newest visit first, wherever the edited one ends up.
+  const sorted = (list) => [...list].sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')));
+  async function save() {
+    if (!form.title.trim()) return toast('Enter what was done');
+    setBusy(true);
+    try {
+      const next = visits.map((v, i) => (i === editing ? { ...v, ...form, title: form.title.trim(), text: form.text.trim() } : v));
+      await onUpdate({ visits: sorted(next) });
+      toast('Visit updated');
+      setEditing(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove(i) {
+    if (!confirm(`Delete the visit “${visits[i].title}” on ${fmtDate(visits[i].date)}?`)) return;
+    await onUpdate({ visits: visits.filter((_, j) => j !== i) });
+    toast('Visit deleted');
+  }
   return (
     <Card delay={delay}>
-      <h3>Visit history</h3>
-      {!p.visits?.length && <div className="muted small">No visits yet.</div>}
+      <div className="row between" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+        <h3 style={{ margin: 0 }}>Visit history</h3>
+        {onAdd && <button className="btn" onClick={onAdd}><Icon name="plus" size={15} /> Add visit note</button>}
+      </div>
+      {!visits.length && <div className="muted small">No visits yet.</div>}
       <div className="timeline">
-        {(p.visits || []).map((v, i) => (
-          <motion.div className="tl-item" key={i + v.date} initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: delay + 0.1 + i * 0.08 }}>
+        {visits.map((v, i) => (
+          <motion.div className="tl-item" key={i + (v.date || '') + (v.title || '')} initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(delay + 0.1 + i * 0.08, 0.7) }}>
             <span className="tl-dot" />
-            <div className="meta">{fmtDate(v.date)} · {v.doctor}</div>
+            <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}>
+              <div className="meta">{fmtDate(v.date)} · {v.doctor}</div>
+              <div className="tl-actions">
+                <button type="button" onClick={() => open(i)} aria-label={`Edit visit ${v.title}`}>Edit</button>
+                <button type="button" className="danger" onClick={() => remove(i)} aria-label={`Delete visit ${v.title}`}>Delete</button>
+              </div>
+            </div>
             <b>{v.title}</b>
-            <p>{v.text}</p>
+            {v.text && <p>{v.text}</p>}
           </motion.div>
         ))}
       </div>
+
+      <Modal open={editing !== null} onClose={() => !busy && setEditing(null)} title="Edit visit">
+        <div className="grid" style={{ gap: 12, marginTop: 10 }}>
+          <div className="row">
+            <div className="field" style={{ flex: 1 }}><label htmlFor="v-date">Date</label><input id="v-date" type="date" className="input" value={form.date || ''} max={today()} onChange={set('date')} /></div>
+            <div className="field" style={{ flex: 1.3 }}><label htmlFor="v-doc">Doctor</label><input id="v-doc" className="input" value={form.doctor || ''} onChange={set('doctor')} /></div>
+          </div>
+          <div className="field"><label htmlFor="v-title">What was done</label><input id="v-title" className="input" value={form.title || ''} onChange={set('title')} placeholder="e.g. RCT sitting 3 on tooth 46" /></div>
+          <div className="field"><label htmlFor="v-text">Notes</label><textarea id="v-text" className="input" value={form.text || ''} onChange={set('text')} style={{ minHeight: 110 }} /></div>
+          <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save visit'}</button>
+        </div>
+      </Modal>
     </Card>
   );
 }
@@ -365,15 +492,27 @@ function BillingCard({ p, delay, onPay, invoiceKey }) {
     getInvoices(p.id).then(setInvoices).catch(() => {});
   }, [p.id, p.paid, invoiceKey]);
   const total = planTotal(p);
+  const estimate = estimateTotal(p);
+  const plannedCount = (p.plan || []).filter((x) => x.status === 'Planned').length;
+  const bal = balance(p);
   const pct = total ? Math.min(1, (p.paid || 0) / total) : 0;
   return (
     <Card delay={delay}>
       <h3>Billing</h3>
       <div className="row between">
-        <div><div className="muted small">Plan total</div><b style={{ fontSize: 18 }}><CountUp value={total} prefix="₹" /></b></div>
+        <div><div className="muted small">Treatment cost</div><b style={{ fontSize: 18 }}><CountUp value={total} prefix="₹" /></b></div>
         <div><div className="muted small">Paid</div><b style={{ fontSize: 18, color: 'var(--brand)' }}><CountUp value={p.paid || 0} prefix="₹" /></b></div>
-        <div><div className="muted small">Balance</div><b style={{ fontSize: 18, color: 'var(--red)' }}><CountUp value={balance(p)} prefix="₹" /></b></div>
+        {bal >= 0 ? (
+          <div><div className="muted small">Balance due</div><b style={{ fontSize: 18, color: bal > 0 ? 'var(--red)' : 'var(--ink)' }}><CountUp value={bal} prefix="₹" /></b></div>
+        ) : (
+          <div><div className="muted small">Advance</div><b style={{ fontSize: 18, color: 'var(--brand)' }}><CountUp value={-bal} prefix="₹" /></b></div>
+        )}
       </div>
+      {estimate > 0 && (
+        <div className="estimate-note">
+          Planned (estimate, not due yet): <b>{inr(estimate)}</b> · {plannedCount} item{plannedCount === 1 ? '' : 's'}
+        </div>
+      )}
       <div className="progress">
         <motion.div initial={{ width: 0 }} animate={{ width: pct * 100 + '%' }} transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1], delay: 0.3 }} />
       </div>
@@ -549,11 +688,11 @@ export default function PatientProfile() {
         <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.3 }}>
           <div className={tab === 'Overview' ? 'grid prof-grid' : 'grid'}>
             <div className="grid" style={{ gap: 20 }}>
-              {(tab === 'Overview' || tab === 'Dental chart') && <NotesCard p={p} onUpdate={update} delay={0.06} />}
+              {['Overview', 'Dental chart', 'Treatment done'].includes(tab) && <NotesCard p={p} onUpdate={update} delay={0.06} />}
               {show('Dental chart') && <DentalChartCard p={p} selected={selected} setSelected={setSelected} onUpdate={update} delay={0.1} />}
               {show('Treatment done') && <PlanCard p={p} onUpdate={update} delay={0.18} onAdd={() => open('proc', { date: today(), tooth: '', procedure: '', cost: '' })} />}
               {show('Treatment done') && <LabCard p={p} delay={0.22} />}
-              {show('Visits') && <VisitsCard p={p} delay={0.26} />}
+              {show('Visits') && <VisitsCard p={p} delay={0.26} onUpdate={update} onAdd={() => open('note', { title: '', text: '' })} />}
               {tab === 'X-rays & files' && <FilesCard p={p} setP={setP} delay={0.1} />}
               {tab === 'Billing' && <BillingCard p={p} delay={0.1} invoiceKey={invoiceKey} onPay={openPay} />}
             </div>
@@ -687,12 +826,21 @@ export default function PatientProfile() {
             <div className="field" style={{ flex: 1 }}><label htmlFor="proc-date">Date</label><input id="proc-date" className="input" type="date" max={today()} value={form.date ?? ''} onChange={setF('date')} /></div>
             <div className="field" style={{ flex: 1 }}><label htmlFor="proc-cost">Cost (₹)</label><input id="proc-cost" className="input" type="number" value={form.cost} onChange={setF('cost')} /></div>
           </div>
+          <div className="field">
+            <label>Status</label>
+            <div className="proc-status" role="radiogroup" aria-label="Status">
+              {[['Planned', 'Planned (estimate)'], ['In progress', 'In progress'], ['Done', 'Done']].map(([k, l]) => (
+                <button key={k} type="button" role="radio" aria-checked={(form.status || 'Done') === k} className={'proc-status-btn' + ((form.status || 'Done') === k ? ' on' : '')} onClick={() => setForm({ ...form, status: k })}>{l}</button>
+              ))}
+            </div>
+            {(form.status || 'Done') === 'Planned' && <span className="small muted">Shown to the patient as an estimate. It won’t be added to the amount due until you change it to In progress or Done.</span>}
+          </div>
           <button
             className="btn btn-primary"
             onClick={async () => {
               if (!form.procedure) return;
-              await update({ plan: [...(p.plan || []), { date: form.date || today(), tooth: form.tooth || 'All', procedure: form.procedure, status: 'Done', cost: Number(form.cost) || 0 }] });
-              toast('Procedure added');
+              await update({ plan: [...(p.plan || []), { date: form.date || today(), tooth: form.tooth || 'All', procedure: form.procedure, status: form.status || 'Done', cost: Number(form.cost) || 0 }] });
+              toast((form.status || 'Done') === 'Planned' ? 'Estimate added (not in the bill yet)' : 'Procedure added');
               setModal(null);
             }}
           >

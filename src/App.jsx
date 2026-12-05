@@ -1,17 +1,45 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Icon, Page, ToastProvider, useToast } from './components/ui.jsx';
 import { detectMode, getStatus, login, logout, onStatus, resetDemoData } from './data/store.js';
 import Dashboard from './pages/Dashboard.jsx';
-import Patients from './pages/Patients.jsx';
-import NewPatient from './pages/NewPatient.jsx';
-import PatientProfile from './pages/PatientProfile.jsx';
 import Placeholder from './pages/Placeholder.jsx';
-import Costing from './pages/Costing.jsx';
-import Appointments from './pages/Appointments.jsx';
-import Reports from './pages/Reports.jsx';
-import { InvoiceEditor, InvoiceList } from './pages/Invoices.jsx';
+
+// Pages other than the dashboard are loaded when first opened (smaller first download),
+// and all of them are fetched in the background once the app is idle.
+const loaders = {
+  patients: () => import('./pages/Patients.jsx'),
+  newPatient: () => import('./pages/NewPatient.jsx'),
+  profile: () => import('./pages/PatientProfile.jsx'),
+  costing: () => import('./pages/Costing.jsx'),
+  appointments: () => import('./pages/Appointments.jsx'),
+  reports: () => import('./pages/Reports.jsx'),
+  invoices: () => import('./pages/Invoices.jsx'),
+  billing: () => import('./pages/Billing.jsx'),
+};
+const Patients = lazy(loaders.patients);
+const NewPatient = lazy(loaders.newPatient);
+const PatientProfile = lazy(loaders.profile);
+const Costing = lazy(loaders.costing);
+const Appointments = lazy(loaders.appointments);
+const Reports = lazy(loaders.reports);
+const Billing = lazy(loaders.billing);
+const InvoiceList = lazy(() => loaders.invoices().then((m) => ({ default: m.InvoiceList })));
+const InvoiceEditor = lazy(() => loaders.invoices().then((m) => ({ default: m.InvoiceEditor })));
+function preloadPages() {
+  const run = () => Object.values(loaders).forEach((load) => load().catch(() => {}));
+  if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 4000 });
+  else setTimeout(run, 2500);
+}
+
+function PageLoading() {
+  return (
+    <div className="page-loading" role="status" aria-label="Loading">
+      <span /><span /><span />
+    </div>
+  );
+}
 
 export const CLINIC_NAME = 'Dr. Nidhi Khandelwal';
 
@@ -24,7 +52,6 @@ const NAV = [
   { to: '/material-costing', label: 'Material costing', icon: 'box' },
   { to: '/lab-costing', label: 'Lab costing', icon: 'flask' },
   { to: '/reports', label: 'Reports', icon: 'chart' },
-  { to: '/staff', label: 'Staff', icon: 'staff' },
 ];
 
 function Sidebar({ open, onNavigate }) {
@@ -176,7 +203,7 @@ function Splash({ done }) {
               d="M7 3c-2.5 0-4 2-4 4.5 0 2 .7 3.3 1.3 5 .6 1.8.7 4 1.2 6 .3 1.3.8 2.5 1.8 2.5 1.3 0 1.5-2 1.9-3.8.3-1.4.8-2.7 1.8-2.7s1.5 1.3 1.8 2.7c.4 1.8.6 3.8 1.9 3.8 1 0 1.5-1.2 1.8-2.5.5-2 .6-4.2 1.2-6 .6-1.7 1.3-3 1.3-5C21 5 19.5 3 17 3c-1.8 0-2.8 1-5 1S8.8 3 7 3z"
               initial={{ pathLength: 0 }}
               animate={{ pathLength: 1 }}
-              transition={{ duration: 1, ease: 'easeInOut' }}
+              transition={{ duration: 0.6, ease: 'easeInOut' }}
               onAnimationComplete={done}
             />
           </svg>
@@ -198,6 +225,7 @@ export default function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [location.pathname]);
+  useEffect(preloadPages, []);
 
   return (
     <ToastProvider>
@@ -219,7 +247,7 @@ export default function App() {
               setTimeout(() => {
                 sessionStorage.setItem('splashed', '1');
                 setSplash(false);
-              }, 350)
+              }, 120)
             }
           />
         )}
@@ -234,6 +262,7 @@ export default function App() {
             </button>
           </div>
           {!splash && status.mode !== 'checking' && status.loggedIn && (
+            <Suspense fallback={<PageLoading />}>
             <AnimatePresence mode="wait">
               <Routes location={location} key={location.pathname}>
                 <Route path="/" element={<Page><Dashboard /></Page>} />
@@ -242,17 +271,17 @@ export default function App() {
                 <Route path="/patients/:id" element={<Page><PatientProfile /></Page>} />
                 <Route path="/patients/:id/edit" element={<Page><NewPatient edit /></Page>} />
                 <Route path="/appointments" element={<Page><Appointments /></Page>} />
-                <Route path="/billing" element={<Page><Placeholder title="Billing" icon="bill" /></Page>} />
+                <Route path="/billing" element={<Page><Billing /></Page>} />
                 <Route path="/invoices" element={<Page><InvoiceList /></Page>} />
                 <Route path="/invoices/new" element={<Page><InvoiceEditor /></Page>} />
                 <Route path="/invoices/:id" element={<Page><InvoiceEditor /></Page>} />
                 <Route path="/material-costing" element={<Page><Costing type="material" /></Page>} />
                 <Route path="/lab-costing" element={<Page><Costing type="lab" /></Page>} />
                 <Route path="/reports" element={<Page><Reports /></Page>} />
-                <Route path="/staff" element={<Page><Placeholder title="Staff" icon="staff" /></Page>} />
                 <Route path="*" element={<Page><Placeholder title="Page not found" icon="tooth" /></Page>} />
               </Routes>
             </AnimatePresence>
+            </Suspense>
           )}
         </main>
       </div>

@@ -283,7 +283,8 @@ export default function NewPatient({ edit = false }) {
   async function removePatient() {
     setDeleting(true);
     try {
-      await deletePatient(id);
+      const res = await deletePatient(id);
+      if (res && res.ok !== true) throw new Error('Unexpected reply');
       toast(`${f.name} (${id}) deleted`);
       nav('/patients', { replace: true });
     } catch {

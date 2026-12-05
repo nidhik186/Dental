@@ -182,7 +182,15 @@ export async function updatePatient(id, patch) {
 }
 
 export async function deletePatient(id) {
-  if (await isDb()) return api('/patients/' + encodeURIComponent(id), { method: 'DELETE' });
+  if (await isDb()) {
+    try {
+      return await api('/patients/' + encodeURIComponent(id), { method: 'DELETE' });
+    } catch (e) {
+      // A plain "Not found" means the server is older than this screen (server/api.js not updated).
+      if (e.message === 'Not found') report('Delete is not available on the server yet. Upload the latest server/api.js and try again.');
+      throw e;
+    }
+  }
   const db = load();
   db.patients = db.patients.filter((p) => p.id !== id);
   db.appointments = db.appointments.filter((a) => a.patientId !== id);
@@ -191,8 +199,9 @@ export async function deletePatient(id) {
 }
 
 // ---------- Payments ----------
-export async function addPayment(id, amount, mode) {
-  if (await isDb()) return api(`/patients/${encodeURIComponent(id)}/payments`, { method: 'POST', body: { amount, mode } });
+// extra: { date: 'YYYY-MM-DD' (past dates only), note }
+export async function addPayment(id, amount, mode, extra = {}) {
+  if (await isDb()) return api(`/patients/${encodeURIComponent(id)}/payments`, { method: 'POST', body: { amount, mode, ...extra } });
   const db = load();
   const p = db.patients.find((x) => x.id === id);
   if (!p) throw new Error('Patient not found');
@@ -201,6 +210,21 @@ export async function addPayment(id, amount, mode) {
   if (last) last.amount += Number(amount);
   save(db);
   return delay(p);
+}
+
+// Correct or remove one payment (payId comes from the payments lists).
+export async function updatePayment(payId, patch) {
+  if (await isDb()) return api('/payments/' + encodeURIComponent(payId), { method: 'PATCH', body: patch });
+  throw new Error('Not available in demo mode');
+}
+export async function deletePayment(payId) {
+  if (await isDb()) return api('/payments/' + encodeURIComponent(payId), { method: 'DELETE' });
+  throw new Error('Not available in demo mode');
+}
+// { patientId: 'YYYY-MM-DD' } of each patient's latest payment.
+export async function getLastPaid() {
+  if (await isDb()) return api('/payments-last');
+  return {};
 }
 
 export async function getPayments(id) {
@@ -412,7 +436,10 @@ export function resetDemoData() {
 }
 
 // ---------- Helpers ----------
-export const planTotal = (p) => (p.plan || []).reduce((s, x) => s + Number(x.cost || 0), 0);
+// "Planned" treatments are estimates suggested to the patient: they are shown on
+// the profile but don't count towards the bill until moved to In progress / Done.
+export const planTotal = (p) => (p.plan || []).filter((x) => x.status !== 'Planned').reduce((s, x) => s + Number(x.cost || 0), 0);
+export const estimateTotal = (p) => (p.plan || []).filter((x) => x.status === 'Planned').reduce((s, x) => s + Number(x.cost || 0), 0);
 export const balance = (p) => planTotal(p) - Number(p.paid || 0);
 
 export function age(dob) {

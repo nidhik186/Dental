@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Badge, Icon, TiltCard, useToast } from '../components/ui.jsx';
-import { age, balance, getPatients, inr, initials, planTotal, today } from '../data/store.js';
+import { age, balance, estimateTotal, getPatients, inr, initials, planTotal, today } from '../data/store.js';
 
 // Builds a real .xlsx file of the given patients and downloads it.
 // The Excel library is loaded only when this runs, to keep the app small.
@@ -30,7 +30,8 @@ async function exportPatientsToExcel(list) {
     ['Allergies', 20, (p) => p.medical?.allergies || ''],
     ['Medical conditions', 26, (p) => (p.medical?.conditions || []).join(', ')],
     ['Referred by', 16, (p) => p.referredBy || ''],
-    ['Treatment total (₹)', 16, (p) => planTotal(p), Number],
+    ['Treatment cost (₹)', 16, (p) => planTotal(p), Number],
+    ['Planned estimate (₹)', 17, (p) => estimateTotal(p), Number],
     ['Paid (₹)', 12, (p) => Number(p.paid || 0), Number],
     ['Balance due (₹)', 15, (p) => balance(p), Number],
   ];
