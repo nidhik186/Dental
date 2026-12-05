@@ -263,7 +263,8 @@ export default function App() {
           </div>
           {!splash && status.mode !== 'checking' && status.loggedIn && (
             <Suspense fallback={<PageLoading />}>
-            <AnimatePresence mode="wait">
+              {/* Pages switch instantly and fade in. (No "wait for the old page to
+                  fade out" step: that could get stuck and leave the old page showing.) */}
               <Routes location={location} key={location.pathname}>
                 <Route path="/" element={<Page><Dashboard /></Page>} />
                 <Route path="/patients" element={<Page><Patients /></Page>} />
@@ -280,7 +281,6 @@ export default function App() {
                 <Route path="/reports" element={<Page><Reports /></Page>} />
                 <Route path="*" element={<Page><Placeholder title="Page not found" icon="tooth" /></Page>} />
               </Routes>
-            </AnimatePresence>
             </Suspense>
           )}
         </main>

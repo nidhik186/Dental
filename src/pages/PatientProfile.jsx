@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { DOCTOR, INVOICE_ITEMS } from '../config.js';
+import { DOCTOR } from '../config.js';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Badge, Card, CountUp, Icon, Modal, useToast } from '../components/ui.jsx';
 import { bridgeLabel, bridgeOf, ChartEditor, chartTypeFor, findingLabel, marksOf } from '../components/ToothChart.jsx';
-import { addPayment, age, balance, createAppointment, deleteFile, getCosts, getInvoices, getPatient, getPatients, getPayments, estimateTotal, inr, initials, planTotal, saveInvoice, today, updateCost, updatePatient, uploadFiles } from '../data/store.js';
+import { age, balance, createAppointment, deleteFile, getCosts, getInvoices, getPatient, getPatients, getPayments, estimateTotal, inr, initials, planTotal, today, updateCost, updatePatient, uploadFiles } from '../data/store.js';
 import { BookModal, PatientSearch } from './Dashboard.jsx';
 import { LabTable, LabWorkModal } from './Costing.jsx';
+import { RecordPaymentModal } from './Billing.jsx';
 
 const TABS = ['Overview', 'Dental chart', 'Treatment done', 'Visits', 'X-rays & files', 'Billing'];
 const STATUS_CYCLE = ['Planned', 'In progress', 'Done'];
@@ -17,6 +18,7 @@ function DentalChartCard({ p, selected, setSelected, onUpdate, delay }) {
   const chartType = p.chartType || chartTypeFor(p.dob);
   const code = marksOf(p.chart?.[selected]);
   const bridge = bridgeOf(p.bridges, selected);
+  const tempBridge = !bridge && bridgeOf(p.tempBridges, selected);
   const implant = code.includes('I') ? p.implants?.[selected] : null;
   const note = p.toothNotes?.[selected] || (code.length ? `${findingLabel(code)} noted on examination.` : 'No findings on this tooth.');
   const history = (p.plan || []).filter((x) => String(x.tooth) === String(selected));
@@ -43,6 +45,7 @@ function DentalChartCard({ p, selected, setSelected, onUpdate, delay }) {
               <b>Tooth {selected} · {findingLabel(code)}</b>
               <div style={{ fontSize: 14, color: 'var(--ink-2)', marginTop: 2 }}>{note}</div>
               {bridge && <div className="small" style={{ marginTop: 4 }}>Part of bridge <b>{bridgeLabel(bridge)}</b></div>}
+              {tempBridge && <div className="small" style={{ marginTop: 4 }}>Part of temporary bridge <b>{bridgeLabel(tempBridge)}</b></div>}
               {implant && (implant.system || implant.size || implant.stage) && (
                 <div className="small" style={{ marginTop: 4 }}>
                   Implant: {[implant.system, implant.size && implant.size + ' mm', implant.stage, implant.placed && 'placed ' + fmtDate(implant.placed)].filter(Boolean).join(' · ')}
@@ -162,7 +165,7 @@ function NotesCard({ p, onUpdate, delay }) {
             )}
             <div className="field">
               <label htmlFor="note-text">Note</label>
-              <textarea id="note-text" className="input notes-input" value={modal.text} onChange={(e) => setModal({ ...modal, text: e.target.value })} placeholder="Diagnosis, advice, observations…" autoFocus />
+              <textarea spellCheck autoCorrect="on" autoCapitalize="sentences" id="note-text" className="input notes-input" value={modal.text} onChange={(e) => setModal({ ...modal, text: e.target.value })} placeholder="Diagnosis, advice, observations…" autoFocus />
             </div>
             <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : modal.key ? 'Save note' : 'Add note'}</button>
           </div>
@@ -345,8 +348,8 @@ function VisitsCard({ p, delay, onUpdate, onAdd }) {
             <div className="field" style={{ flex: 1 }}><label htmlFor="v-date">Date</label><input id="v-date" type="date" className="input" value={form.date || ''} max={today()} onChange={set('date')} /></div>
             <div className="field" style={{ flex: 1.3 }}><label htmlFor="v-doc">Doctor</label><input id="v-doc" className="input" value={form.doctor || ''} onChange={set('doctor')} /></div>
           </div>
-          <div className="field"><label htmlFor="v-title">What was done</label><input id="v-title" className="input" value={form.title || ''} onChange={set('title')} placeholder="e.g. RCT sitting 3 on tooth 46" /></div>
-          <div className="field"><label htmlFor="v-text">Notes</label><textarea id="v-text" className="input" value={form.text || ''} onChange={set('text')} style={{ minHeight: 110 }} /></div>
+          <div className="field"><label htmlFor="v-title">What was done</label><input id="v-title" className="input" value={form.title || ''} onChange={set('title')} spellCheck autoCorrect="on" autoCapitalize="sentences" placeholder="e.g. RCT sitting 3 on tooth 46" /></div>
+          <div className="field"><label htmlFor="v-text">Notes</label><textarea spellCheck autoCorrect="on" autoCapitalize="sentences" id="v-text" className="input" value={form.text || ''} onChange={set('text')} style={{ minHeight: 110 }} /></div>
           <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save visit'}</button>
         </div>
       </Modal>
@@ -555,7 +558,7 @@ export default function PatientProfile() {
   const [form, setForm] = useState({});
   const [missing, setMissing] = useState(false);
   const [invoiceKey, setInvoiceKey] = useState(0);
-  const [madeInvoice, setMadeInvoice] = useState(null);
+  const [payOpen, setPayOpen] = useState(false);
 
   useEffect(() => {
     getPatient(id).then((x) => {
@@ -591,38 +594,7 @@ export default function PatientProfile() {
     setForm(init);
     setModal(name);
   };
-  const openPay = () =>
-    open('pay', { amount: '', mode: 'UPI', invoice: true, item: INVOICE_ITEMS[0], detail: '', title: p.gender === 'Female' ? 'Mrs.' : 'Mr.' });
-
-  // Records the payment and, if ticked, creates an invoice for it.
-  async function savePayment() {
-    const amt = Number(form.amount);
-    if (!(amt > 0)) return toast('Enter an amount');
-    try {
-      setP(await addPayment(p.id, amt, form.mode));
-    } catch {
-      return;
-    }
-    if (!form.invoice) {
-      toast(`${inr(amt)} received via ${form.mode}`);
-      return setModal(null);
-    }
-    try {
-      const inv = await saveInvoice({
-        date: today(),
-        title: form.title,
-        name: p.name,
-        patientId: p.id,
-        items: INVOICE_ITEMS.map((d) => ({ description: d, detail: d === form.item ? form.detail.trim() : '', amount: d === form.item ? amt : '' })),
-      });
-      setInvoiceKey((k) => k + 1);
-      setMadeInvoice(inv);
-      setModal('paid');
-    } catch {
-      toast(`${inr(amt)} saved, but the invoice could not be created. Make it from the Invoices tab.`);
-      setModal(null);
-    }
-  }
+  const openPay = () => setPayOpen(true);
   const setF = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   const show = (t) => tab === 'Overview' || tab === t;
@@ -684,8 +656,8 @@ export default function PatientProfile() {
         </div>
       </Card>
 
-      <AnimatePresence mode="wait">
-        <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.3 }}>
+      {/* Tabs switch instantly and fade in (no wait-for-exit, which could get stuck). */}
+      <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
           <div className={tab === 'Overview' ? 'grid prof-grid' : 'grid'}>
             <div className="grid" style={{ gap: 20 }}>
               {['Overview', 'Dental chart', 'Treatment done'].includes(tab) && <NotesCard p={p} onUpdate={update} delay={0.06} />}
@@ -734,7 +706,6 @@ export default function PatientProfile() {
             )}
           </div>
         </motion.div>
-      </AnimatePresence>
 
       {/* Modals */}
       <BookModal
@@ -752,75 +723,22 @@ export default function PatientProfile() {
         }}
       />
 
-      <Modal open={modal === 'pay'} onClose={() => setModal(null)} title="Record payment">
-        <div className="grid" style={{ gap: 12, marginTop: 10 }}>
-          <div className="muted small">Balance due: <b className="red">{inr(balance(p))}</b></div>
-          <div className="row">
-            <div className="field" style={{ flex: 1 }}>
-              <label htmlFor="pay-amt">Amount (₹)</label>
-              <input id="pay-amt" className="input" type="number" min="1" value={form.amount ?? ''} onChange={setF('amount')} autoFocus />
-            </div>
-            <div className="field" style={{ flex: 1 }}>
-              <label htmlFor="pay-mode">Mode</label>
-              <select id="pay-mode" className="input" value={form.mode} onChange={setF('mode')}><option>UPI</option><option>Cash</option><option>Card</option><option>Bank transfer</option></select>
-            </div>
-          </div>
-          <label className="pay-inv-toggle">
-            <input type="checkbox" checked={Boolean(form.invoice)} onChange={(e) => setForm({ ...form, invoice: e.target.checked })} />
-            <span>
-              <b>Generate invoice</b>
-              <span className="muted small">Creates the next numbered invoice for this payment, ready to print.</span>
-            </span>
-          </label>
-          <AnimatePresence initial={false}>
-            {form.invoice && (
-              <motion.div className="grid" style={{ gap: 12, overflow: 'hidden' }} initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
-                <div className="row">
-                  <div className="field" style={{ width: 110 }}>
-                    <label htmlFor="pay-title">For</label>
-                    <select id="pay-title" className="input" value={form.title} onChange={setF('title')}><option>Mr.</option><option>Mrs.</option><option>Miss</option></select>
-                  </div>
-                  <div className="field" style={{ flex: 1 }}>
-                    <label htmlFor="pay-item">Treatment</label>
-                    <select id="pay-item" className="input" value={form.item} onChange={setF('item')}>
-                      {INVOICE_ITEMS.map((x) => <option key={x}>{x}</option>)}
-                    </select>
-                  </div>
-                </div>
-                <div className="field">
-                  <label htmlFor="pay-detail">Details (optional)</label>
-                  <input id="pay-detail" className="input" value={form.detail ?? ''} onChange={setF('detail')} placeholder="e.g. tooth 36, sitting 2" maxLength={300} />
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-          <button className="btn btn-primary" onClick={savePayment}>
-            {form.invoice ? 'Save payment & create invoice' : 'Save payment'}
-          </button>
-        </div>
-      </Modal>
-
-      <Modal open={modal === 'paid'} onClose={() => setModal(null)} title="Payment saved">
-        {madeInvoice && (
-          <div className="grid" style={{ gap: 12, marginTop: 10 }}>
-            <div>
-              {inr(madeInvoice.total)} recorded and <b>invoice Srl. No. {madeInvoice.no}</b> created for {madeInvoice.title} {madeInvoice.name}.
-            </div>
-            <div className="row" style={{ gap: 8 }}>
-              <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => nav('/invoices/' + madeInvoice.id)}>
-                <Icon name="file" size={16} /> Open &amp; print invoice
-              </button>
-              <button className="btn" onClick={() => setModal(null)}>Close</button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      <RecordPaymentModal
+        open={payOpen}
+        onClose={() => setPayOpen(false)}
+        patients={[p, ...all.filter((x) => x.id !== p.id)]}
+        preset={p}
+        onSaved={(updated) => {
+          if (updated?.id === p.id) setP(updated);
+          setInvoiceKey((k) => k + 1);
+        }}
+      />
 
       <Modal open={modal === 'proc'} onClose={() => setModal(null)} title="Add procedure">
         <div className="grid" style={{ gap: 12, marginTop: 10 }}>
           <div className="row">
             <div className="field" style={{ width: 110 }}><label>Tooth</label><input className="input" value={form.tooth} onChange={setF('tooth')} placeholder="e.g. 36" /></div>
-            <div className="field" style={{ flex: 1 }}><label>Procedure</label><input className="input" value={form.procedure} onChange={setF('procedure')} placeholder="e.g. Composite filling" /></div>
+            <div className="field" style={{ flex: 1 }}><label>Procedure</label><input className="input" value={form.procedure} onChange={setF('procedure')} spellCheck autoCorrect="on" autoCapitalize="sentences" placeholder="e.g. Composite filling" /></div>
           </div>
           <div className="row">
             <div className="field" style={{ flex: 1 }}><label htmlFor="proc-date">Date</label><input id="proc-date" className="input" type="date" max={today()} value={form.date ?? ''} onChange={setF('date')} /></div>
@@ -851,8 +769,8 @@ export default function PatientProfile() {
 
       <Modal open={modal === 'note'} onClose={() => setModal(null)} title="Add visit note">
         <div className="grid" style={{ gap: 12, marginTop: 10 }}>
-          <div className="field"><label>What was done</label><input className="input" value={form.title} onChange={setF('title')} placeholder="e.g. RCT sitting 3 on tooth 46" autoFocus /></div>
-          <div className="field"><label>Notes</label><textarea className="input" value={form.text} onChange={setF('text')} /></div>
+          <div className="field"><label>What was done</label><input className="input" value={form.title} onChange={setF('title')} spellCheck autoCorrect="on" autoCapitalize="sentences" placeholder="e.g. RCT sitting 3 on tooth 46" autoFocus /></div>
+          <div className="field"><label>Notes</label><textarea spellCheck autoCorrect="on" autoCapitalize="sentences" className="input" value={form.text} onChange={setF('text')} /></div>
           <button
             className="btn btn-primary"
             onClick={async () => {

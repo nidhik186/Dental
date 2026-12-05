@@ -27,8 +27,20 @@ export function onStatus(fn) {
 
 export function detectMode(force = false) {
   if (modePromise && !force) return modePromise;
-  modePromise = fetch('/api/health', { credentials: 'same-origin' })
-    .then((r) => (r.ok ? r.json() : Promise.reject()))
+  // Retry a few times first: the server may be restarting or waking up.
+  const health = async (tries = 3) => {
+    for (let i = 0; ; i++) {
+      try {
+        const r = await fetch('/api/health', { credentials: 'same-origin' });
+        if (r.ok) return r.json();
+        throw new Error('health ' + r.status);
+      } catch (e) {
+        if (i >= tries - 1) throw e;
+        await new Promise((ok) => setTimeout(ok, 1200));
+      }
+    }
+  };
+  modePromise = health()
     .then((h) => {
       const mode = h.configured ? 'database' : 'demo';
       setStatus({ mode, auth: h.auth, loggedIn: h.loggedIn, db: h.db, maxUpload: h.maxUpload, demoDb: h.demoDb });

@@ -48,10 +48,13 @@ export const FINDINGS = [
   { code: 'Dn', label: 'Denture', color: '#5d6b2f', soft: '#eef2dc' },
   { code: 'X', label: 'Extraction', color: '#c2410c', soft: '#ffeadb' },
   { code: 'S', label: 'Scaling', color: '#15803d', soft: '#dcfce7' },
+  { code: 'Mo', label: 'Mobile', color: '#0369a1', soft: '#e0f2fe' },
   { code: 'M', label: 'Missing', color: '#7b8c90', soft: 'transparent' },
 ];
 const byCode = Object.fromEntries(FINDINGS.map((f) => [f.code, f]));
 const BRIDGE_COLOR = '#a36a00';
+export const DEFAULT_IMPLANT = 'Osstem TS';
+const IMPLANT_SYSTEMS = ['Osstem TS', 'Osstem SS', 'Osstem MS', 'Dentium SuperLine', 'Dentium Implantium', 'MIS C1', 'MIS Seven', 'Nobel Biocare', 'Straumann BLT', 'Adin Touareg', 'Alpha-Bio', 'Bioline', 'Noris Tuff', 'Megagen AnyRidge'];
 
 // A chart entry used to be one code ('D'); now it can be a list (['R', 'C']).
 export const marksOf = (v) => (Array.isArray(v) ? v : v ? [v] : []).filter((c) => byCode[c]);
@@ -95,12 +98,12 @@ function toothStyle(marks) {
   };
 }
 
-function Tooth({ n, value, lower, selected, onClick, index, bridgeRole, anchor, dim }) {
+function Tooth({ n, value, lower, selected, onClick, index, bridgeRole, tempBridge, anchor, dim }) {
   const marks = marksOf(value);
   return (
     <motion.button
       type="button"
-      className={`tooth ${lower ? 'lower' : ''} ${marks.length ? 'marked' : ''} ${selected ? 'sel' : ''} ${bridgeRole ? 'br br-' + bridgeRole : ''} ${anchor ? 'br-anchor' : ''} ${dim ? 'dim' : ''}`}
+      className={`tooth ${lower ? 'lower' : ''} ${marks.length ? 'marked' : ''} ${selected ? 'sel' : ''} ${bridgeRole ? 'br br-' + bridgeRole + (tempBridge ? ' br-temp' : '') : ''} ${anchor ? 'br-anchor' : ''} ${dim ? 'dim' : ''}`}
       style={toothStyle(marks)}
       onClick={() => onClick?.(n)}
       initial={{ opacity: 0, y: lower ? 14 : -14, scale: 0.8 }}
@@ -108,8 +111,8 @@ function Tooth({ n, value, lower, selected, onClick, index, bridgeRole, anchor, 
       transition={{ delay: 0.15 + index * 0.025, type: 'spring', stiffness: 260, damping: 18 }}
       whileHover={{ y: lower ? 3 : -3, scale: 1.06 }}
       whileTap={{ scale: 0.9 }}
-      title={`Tooth ${n}: ${findingLabel(marks)}${bridgeRole ? ' · part of a bridge' : ''}`}
-      aria-label={`Tooth ${n}: ${findingLabel(marks)}${bridgeRole ? ', part of a bridge' : ''}`}
+      title={`Tooth ${n}: ${findingLabel(marks)}${bridgeRole ? (tempBridge ? ' · part of a temporary bridge' : ' · part of a bridge') : ''}`}
+      aria-label={`Tooth ${n}: ${findingLabel(marks)}${bridgeRole ? (tempBridge ? ', part of a temporary bridge' : ', part of a bridge') : ''}`}
     >
       <span>{n}</span>
       {marks.length > 0 && (
@@ -123,15 +126,17 @@ function Tooth({ n, value, lower, selected, onClick, index, bridgeRole, anchor, 
   );
 }
 
-function Jaw({ teeth, lower, chart, selected, onTooth, child, bridges = [], anchor, dimOthers }) {
+function Jaw({ teeth, lower, chart, selected, onTooth, child, bridges = [], tempBridges = [], anchor, dimOthers }) {
   const half = teeth.length / 2;
   const role = (n) => {
-    const b = bridges.find((x) => x.includes(n) && teeth.includes(x[0]));
+    const b = [...bridges, ...tempBridges].find((x) => x.includes(n) && teeth.includes(x[0]));
     if (!b) return null;
     return n === b[0] ? 'start' : n === b[b.length - 1] ? 'end' : 'mid';
   };
   // The gap in the middle of the jaw is bridged when both sides belong to one bridge.
   const midBridged = bridges.some((b) => b.includes(teeth[half - 1]) && b.includes(teeth[half]));
+  const midTemp = !midBridged && tempBridges.some((b) => b.includes(teeth[half - 1]) && b.includes(teeth[half]));
+  const isTemp = (n) => !bridges.some((x) => x.includes(n)) && tempBridges.some((x) => x.includes(n));
   const tooth = (n, i) => (
     <Tooth
       key={n}
@@ -142,6 +147,7 @@ function Jaw({ teeth, lower, chart, selected, onTooth, child, bridges = [], anch
       selected={selected === n}
       onClick={onTooth}
       bridgeRole={role(n)}
+      tempBridge={isTemp(n)}
       anchor={anchor === n}
       dim={dimOthers && !dimOthers(n)}
     />
@@ -149,15 +155,15 @@ function Jaw({ teeth, lower, chart, selected, onTooth, child, bridges = [], anch
   return (
     <div className={'jaw' + (child ? ' child' : '') + (lower ? ' jaw-lower' : ' jaw-upper')}>
       {teeth.slice(0, half).map((n, i) => tooth(n, i))}
-      <div className={'mid' + (midBridged ? ' br' : '')} />
+      <div className={'mid' + (midBridged ? ' br' : midTemp ? ' br br-temp' : '')} />
       {teeth.slice(half).map((n, i) => tooth(n, i + half))}
     </div>
   );
 }
 
 // type: 'adult' (32 permanent teeth), 'child' (20 milk teeth) or 'mixed' (both).
-export default function ToothChart({ chart = {}, selected, onTooth, labels = true, type = 'adult', bridges = [], anchor, dimOthers, className = '' }) {
-  const props = { chart, selected, onTooth, bridges, anchor, dimOthers };
+export default function ToothChart({ chart = {}, selected, onTooth, labels = true, type = 'adult', bridges = [], tempBridges = [], anchor, dimOthers, className = '' }) {
+  const props = { chart, selected, onTooth, bridges, tempBridges, anchor, dimOthers };
   const divider = <div style={{ height: 2, background: 'var(--line)', margin: '8px auto', maxWidth: 780, borderRadius: 2 }} />;
   return (
     <div className={'chart-box chart-' + type + ' ' + className}>
@@ -195,8 +201,22 @@ const IMPLANT_STAGES = ['Planned', 'Placed', 'Healing', 'Loaded'];
 export function ChartEditor({ data, onChange, type, autoType, onType, selected, onSelect, labels = true }) {
   const chart = data.chart || {};
   const bridges = data.bridges || [];
+  const tempBridges = data.tempBridges || [];
   const implants = data.implants || {};
-  const [tool, setTool] = useState(null); // finding code, 'bridge', or null (just look)
+  const [tool, setTool] = useState(null); // finding code, 'bridge', 'tbridge', or null (just look)
+
+  // Every newly marked implant starts as Osstem TS (editable in the implant table).
+  const change = (patch) => {
+    if (patch.chart) {
+      const cur = data.implants || {};
+      const add = {};
+      for (const t of Object.keys(patch.chart)) {
+        if (marksOf(patch.chart[t]).includes('I') && !cur[t]?.system) add[t] = { stage: 'Planned', ...(cur[t] || {}), system: DEFAULT_IMPLANT };
+      }
+      if (Object.keys(add).length) patch = { ...patch, implants: { ...cur, ...(patch.implants || {}), ...add } };
+    }
+    onChange(patch);
+  };
   const [anchor, setAnchor] = useState(null);
   const [msg, setMsg] = useState('');
   const [implMode, setImplMode] = useState('one'); // 'one' tooth at a time, or a 'range'
@@ -213,13 +233,15 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
   function tap(n) {
     onSelect?.(n);
     if (!tool) return;
-    if (tool !== 'bridge') {
-      onChange({ chart: toggleMark(chart, n, tool) });
+    if (tool !== 'bridge' && tool !== 'tbridge') {
+      change({ chart: toggleMark(chart, n, tool) });
       return;
     }
+    const temp = tool === 'tbridge';
+    const word = temp ? 'temporary bridge' : 'bridge';
     if (anchor == null) {
       setAnchor(n);
-      setMsg(`Tooth ${n} picked. Now tap the last tooth of the bridge (same jaw).`);
+      setMsg(`Tooth ${n} picked. Now tap the last tooth of the ${word} (same jaw).`);
       return;
     }
     const span = bridgeBetween(anchor, n);
@@ -227,15 +249,15 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
       setMsg('Pick the last tooth in the same jaw row as tooth ' + anchor + '.');
       return;
     }
-    // A new bridge replaces any bridge it overlaps.
-    const next = [...bridges.filter((b) => !b.some((t) => span.includes(t))), span];
-    onChange({ bridges: next });
+    // A new bridge replaces any bridge (temporary or permanent) on the same teeth.
+    const clear = (list) => list.filter((b) => !b.some((t) => span.includes(t)));
+    change(temp ? { tempBridges: [...clear(tempBridges), span], bridges: clear(bridges) } : { bridges: [...clear(bridges), span], tempBridges: clear(tempBridges) });
     setAnchor(null);
-    setMsg(`Bridge ${bridgeLabel(span)} added. Mark the pontic teeth with “Pontic” if needed.`);
+    setMsg(`${temp ? 'Temp bridge' : 'Bridge'} ${bridgeLabel(span)} added. Mark the pontic teeth with “Pontic” if needed.`);
   }
 
-  const hint = tool === 'bridge'
-    ? msg || 'Tap the first tooth of the bridge, then the last tooth.'
+  const hint = tool === 'bridge' || tool === 'tbridge'
+    ? msg || `Tap the first tooth of the ${tool === 'tbridge' ? 'temporary bridge' : 'bridge'}, then the last tooth.`
     : tool
       ? `Tap teeth to add or remove “${byCode[tool].label}”. Tap the button again to stop.`
       : 'Pick a finding below, then tap teeth. Or tap a tooth to see its details.';
@@ -244,7 +266,7 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
   function tapImplant(n) {
     onSelect?.(n);
     if (implMode === 'one') {
-      onChange({ chart: toggleMark(chart, n, 'I') });
+      change({ chart: toggleMark(chart, n, 'I') });
       setImplMsg('');
       return;
     }
@@ -262,7 +284,7 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
     const allHave = span.every((t) => marksOf(chart[t]).includes('I'));
     let next = chart;
     for (const t of span) if (marksOf(next[t]).includes('I') === allHave) next = toggleMark(next, t, 'I');
-    onChange({ chart: next });
+    change({ chart: next });
     setImplAnchor(null);
     setImplMsg(`${allHave ? 'Removed implants from' : 'Implants marked on'} ${span.length > 1 ? `${span[0]}–${span[span.length - 1]} (${span.length} teeth)` : 'tooth ' + span[0]}.`);
   }
@@ -273,7 +295,7 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
   function toggleFullMouth() {
     let next = chart;
     for (const t of allTeeth) if (marksOf(next[t]).includes('S') === fullMouth) next = toggleMark(next, t, 'S');
-    onChange({ chart: next });
+    change({ chart: next });
   }
 
   const setImplant = (t, k, v) => onChange({ implants: { ...implants, [t]: { ...(implants[t] || {}), [k]: v } } });
@@ -281,7 +303,7 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
   return (
     <div className="chart-editor">
       {onType && <ChartTypeSwitch value={type} auto={autoType} onChange={onType} />}
-      <ToothChart type={type} chart={chart} bridges={bridges} anchor={anchor} selected={selected} onTooth={tap} labels={labels} />
+      <ToothChart type={type} chart={chart} bridges={bridges} tempBridges={tempBridges} anchor={anchor} selected={selected} onTooth={tap} labels={labels} />
 
       <div className={'chart-hint' + (tool ? ' on' : '')} role="status">{hint}</div>
       <div className="legend chart-tools" role="toolbar" aria-label="Chart tools">
@@ -306,15 +328,24 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
         <motion.button type="button" className={'lg lg-bridge' + (tool === 'bridge' ? ' on' : '')} aria-pressed={tool === 'bridge'} onClick={() => pick('bridge')} whileTap={{ scale: 0.94 }}>
           <span className="sw-bridge" style={{ background: BRIDGE_COLOR }} /> Bridge (span)
         </motion.button>
+        <motion.button type="button" className={'lg lg-bridge' + (tool === 'tbridge' ? ' on' : '')} aria-pressed={tool === 'tbridge'} onClick={() => pick('tbridge')} whileTap={{ scale: 0.94 }}>
+          <span className="sw-bridge temp" /> Temp bridge
+        </motion.button>
       </div>
 
-      {bridges.length > 0 && (
+      {bridges.length + tempBridges.length > 0 && (
         <div className="bridge-list">
           <span className="muted small">Bridges:</span>
           {bridges.map((b) => (
             <span key={b.join('-')} className="bridge-chip">
               {bridgeLabel(b)}
               <button type="button" aria-label={`Remove bridge ${bridgeLabel(b)}`} title="Remove bridge" onClick={() => onChange({ bridges: bridges.filter((x) => x !== b) })}>×</button>
+            </span>
+          ))}
+          {tempBridges.map((b) => (
+            <span key={'t' + b.join('-')} className="bridge-chip temp">
+              Temp {bridgeLabel(b)}
+              <button type="button" aria-label={`Remove temporary bridge ${bridgeLabel(b)}`} title="Remove temporary bridge" onClick={() => onChange({ tempBridges: tempBridges.filter((x) => x !== b) })}>×</button>
             </span>
           ))}
         </div>
@@ -357,6 +388,9 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
               onTooth={tapImplant}
               selected={selected}
             />
+            <datalist id="implant-systems">
+              {IMPLANT_SYSTEMS.map((x) => <option key={x} value={x} />)}
+            </datalist>
             {implantTeeth.length > 0 && (
               <div className="table-scroll">
                 <table className="tbl tbl-stack implant-tbl">
@@ -369,7 +403,7 @@ export function ChartEditor({ data, onChange, type, autoType, onType, selected, 
                       return (
                         <tr key={t}>
                           <td className="time c-tooth"><span className="m-only muted small">Tooth </span>{t}</td>
-                          <td className="c-sys"><input className="input sm" defaultValue={im.system || ''} placeholder="e.g. Osstem TS III" onBlur={(e) => e.target.value !== (im.system || '') && setImplant(t, 'system', e.target.value.trim())} aria-label={`Implant system for tooth ${t}`} /></td>
+                          <td className="c-sys"><input className="input sm" list="implant-systems" key={'sys' + t + (im.system || '')} defaultValue={im.system || DEFAULT_IMPLANT} placeholder="Type or pick a system" onBlur={(e) => e.target.value.trim() !== (im.system || '') && setImplant(t, 'system', e.target.value.trim())} aria-label={`Implant system for tooth ${t}`} /></td>
                           <td className="c-size"><input className="input sm" defaultValue={im.size || ''} placeholder="e.g. 4.0 × 10" onBlur={(e) => e.target.value !== (im.size || '') && setImplant(t, 'size', e.target.value.trim())} aria-label={`Implant size for tooth ${t}`} /></td>
                           <td className="c-placed"><input className="input sm" type="date" value={im.placed || ''} onChange={(e) => setImplant(t, 'placed', e.target.value)} aria-label={`Placed date for tooth ${t}`} /></td>
                           <td className="c-stage">

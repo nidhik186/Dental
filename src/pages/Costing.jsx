@@ -92,7 +92,7 @@ export function LabWorkModal({ open, onClose, onSaved, patient, patients = [] })
         )}
         <div className="field">
           <label htmlFor="lw-name">Work sent to lab *</label>
-          <input id="lw-name" className="input" value={f.name} onChange={set('name')} placeholder="e.g. Zirconia crown, PFM bridge 3 units" maxLength={200} autoFocus={Boolean(patient)} />
+          <input spellCheck autoCorrect="on" autoCapitalize="sentences" id="lw-name" className="input" value={f.name} onChange={set('name')} placeholder="e.g. Zirconia crown, PFM bridge 3 units" maxLength={200} autoFocus={Boolean(patient)} />
         </div>
         <div className="row">
           <div className="field" style={{ flex: 1.4 }}>

@@ -1154,3 +1154,13 @@ span.inv-title { cursor: default; }
   .plan-tbl tr { grid-template-columns: auto minmax(0, 1fr) auto 28px; grid-template-areas: "proc proc cost del" "tooth date status status"; }
   .plan-tbl .c-del { grid-area: del; align-self: start; }
 }
+
+/* Record payment: saving feedback */
+.btn-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.45); border-top-color: #fff; display: inline-block; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pay-ok { font-weight: 800; color: var(--brand); font-size: 16px; }
+
+/* Temporary bridge: dashed band */
+.tooth.br-temp::after, .jaw .mid.br-temp::after { background: repeating-linear-gradient(90deg, #a36a00 0 6px, transparent 6px 10px); box-shadow: none; }
+.sw-bridge.temp { background: repeating-linear-gradient(90deg, #a36a00 0 4px, transparent 4px 7px); }
+.bridge-chip.temp { background: #fff; border-style: dashed; }

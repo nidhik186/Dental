@@ -48,7 +48,7 @@ const EMPTY = {
   referredBy: '',
   medical: { conditions: [], allergies: '', medications: '', bloodGroup: 'Unknown', surgeries: '', physician: '' },
   dental: { complaint: '', lastVisit: '', brushing: '', pain: 0, history: [] },
-  chart: {}, bridges: [], implants: {}, gums: 'Healthy', hygiene: 'Good', notes: '',
+  chart: {}, bridges: [], tempBridges: [], implants: {}, gums: 'Healthy', hygiene: 'Good', notes: '',
   consents: { confirmed: false, examination: false, reminders: true },
   files: [],
 };
@@ -95,7 +95,7 @@ function Field({ label, req, span, children, error }) {
 
 const STATUSES = ['New', 'Active treatment', 'Recall', 'Completed'];
 // The fields the edit form may change (files, visits, plan and payments are managed on the profile).
-const EDITABLE = ['name', 'dob', 'gender', 'phone', 'email', 'occupation', 'address', 'emergency', 'referredBy', 'medical', 'dental', 'chart', 'bridges', 'implants', 'chartType', 'gums', 'hygiene', 'notes', 'consents', 'status'];
+const EDITABLE = ['name', 'dob', 'gender', 'phone', 'email', 'occupation', 'address', 'emergency', 'referredBy', 'medical', 'dental', 'chart', 'bridges', 'tempBridges', 'implants', 'chartType', 'gums', 'hygiene', 'notes', 'consents', 'status'];
 
 // Fills in any sections an older record is missing so the form never breaks.
 function withDefaults(p) {
@@ -108,6 +108,7 @@ function withDefaults(p) {
     consents: { ...EMPTY.consents, ...(p.consents || {}) },
     chart: p.chart || {},
     bridges: p.bridges || [],
+    tempBridges: p.tempBridges || [],
     implants: p.implants || {},
     files: [],
   };
@@ -167,11 +168,16 @@ export default function NewPatient({ edit = false }) {
 
   useEffect(() => {
     if (!edit) return;
+    let alive = true; // ignore a late answer once this page has moved on (never overwrite typing)
     getPatient(id).then((p) => {
+      if (!alive) return;
       if (!p) return setMissing(true);
       setF(withDefaults(p));
       setLoaded(true);
     });
+    return () => {
+      alive = false;
+    };
   }, [edit, id]);
   const [errors, setErrors] = useState({});
   const [active, setActive] = useState(0);
@@ -356,7 +362,7 @@ export default function NewPatient({ edit = false }) {
             <div />
           )}
           <div />
-          <Field label="Address" span={4}><textarea {...bind('address')} placeholder="House, street, area, city, PIN" /></Field>
+          <Field label="Address" span={4}><textarea spellCheck={false} autoCapitalize="words" {...bind('address')} placeholder="House, street, area, city, PIN" /></Field>
           <Field label="Emergency contact name"><input {...bind('emergency.name')} /></Field>
           <Field label="Relationship"><input {...bind('emergency.relation')} placeholder="e.g. Spouse" /></Field>
           <Field label="Emergency contact number"><input {...bind('emergency.phone')} /></Field>
@@ -377,8 +383,8 @@ export default function NewPatient({ edit = false }) {
           ))}
         </div>
         <div className="fields">
-          <Field label="Allergies (drugs, latex, anaesthetic)" span={2}><textarea {...bind('medical.allergies')} placeholder="e.g. Penicillin: rash" /></Field>
-          <Field label="Current medications" span={2}><textarea {...bind('medical.medications')} placeholder="Name, dose, how often" /></Field>
+          <Field label="Allergies (drugs, latex, anaesthetic)" span={2}><textarea spellCheck autoCorrect="on" autoCapitalize="sentences" {...bind('medical.allergies')} placeholder="e.g. Penicillin: rash" /></Field>
+          <Field label="Current medications" span={2}><textarea spellCheck autoCorrect="on" autoCapitalize="sentences" {...bind('medical.medications')} placeholder="Name, dose, how often" /></Field>
           <Field label="Blood group">
             <select {...bind('medical.bloodGroup')}>{['Unknown', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((b) => <option key={b}>{b}</option>)}</select>
           </Field>
@@ -393,7 +399,7 @@ export default function NewPatient({ edit = false }) {
         <div className="desc">Why they came in today, and what’s been done before.</div>
         <div className="fields">
           <Field label="Chief complaint" span={4}>
-            <textarea {...bind('dental.complaint')} placeholder="In the patient’s words, e.g. ‘Pain on lower left side while chewing’" />
+            <textarea spellCheck autoCorrect="on" autoCapitalize="sentences" {...bind('dental.complaint')} placeholder="In the patient’s words, e.g. ‘Pain on lower left side while chewing’" />
           </Field>
           <Field label="Last dental visit">
             <select {...bind('dental.lastVisit')}><option value="">Select</option><option>Within 6 months</option><option>6–12 months</option><option>1–2 years</option><option>More than 2 years</option><option>Never</option></select>
@@ -425,7 +431,7 @@ export default function NewPatient({ edit = false }) {
             <h2>4 · Examination: tooth chart</h2>
             <div className="desc">Pick a finding under the chart, then tap the teeth. A tooth can have several findings. Use “Bridge” to join several teeth. FDI numbering.</div>
           </div>
-          <button className="btn" onClick={() => setF((x) => ({ ...x, chart: {}, bridges: [], implants: {} }))}>Clear chart</button>
+          <button className="btn" onClick={() => setF((x) => ({ ...x, chart: {}, bridges: [], tempBridges: [], implants: {} }))}>Clear chart</button>
         </div>
         <ChartEditor
           data={f}
@@ -450,7 +456,7 @@ export default function NewPatient({ edit = false }) {
           <Field label="Oral hygiene" span={2}>
             <select {...bind('hygiene')}><option>Good</option><option>Fair</option><option>Poor</option></select>
           </Field>
-          <Field label="Diagnosis & doctor’s notes" span={4}><textarea {...bind('notes')} /></Field>
+          <Field label="Diagnosis & doctor’s notes" span={4}><textarea spellCheck autoCorrect="on" autoCapitalize="sentences" {...bind('notes')} /></Field>
         </div>
       </Card>
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Card, CountUp, Icon, Modal, TiltCard, useToast } from '../components/ui.jsx';
@@ -45,22 +45,28 @@ export function RecordPaymentModal({ open, onClose, patients, preset, onSaved })
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const lock = useRef(false); // stops a second click from saving the payment twice
   useEffect(() => {
     if (open) {
       setF(blank());
       setDone(null);
+      lock.current = false;
     }
   }, [open]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const patient = patients.find((p) => p.id === f.patientId);
 
   async function save() {
+    if (lock.current) return;
     if (!patient) return toast('Pick the patient from the list');
     const amt = Number(f.amount);
     if (!(amt > 0)) return toast('Enter an amount');
+    lock.current = true;
     setBusy(true);
+    let saved = false;
     try {
-      await addPayment(patient.id, amt, f.mode, { date: f.date < today() ? f.date : undefined, note: f.note.trim() });
+      const updated = await addPayment(patient.id, amt, f.mode, { date: f.date < today() ? f.date : undefined, note: f.note.trim() });
+      saved = true;
       let inv = null;
       if (f.invoice) {
         try {
@@ -75,23 +81,25 @@ export function RecordPaymentModal({ open, onClose, patients, preset, onSaved })
           toast('Payment saved, but the invoice could not be created');
         }
       }
-      onSaved?.();
+      onSaved?.(updated);
       if (inv) setDone({ amt, inv });
       else {
-        toast(`${inr(amt)} received from ${patient.name}`);
+        toast(`✓ ${inr(amt)} received from ${patient.name}`);
         onClose();
       }
     } catch {
-      // error toast comes from the data layer
+      // error toast comes from the data layer; allow another try only if nothing was saved
     } finally {
       setBusy(false);
+      if (!saved) lock.current = false;
     }
   }
 
   return (
-    <Modal open={open} onClose={() => !busy && onClose()} title={done ? 'Payment saved' : 'Record payment'}>
+    <Modal open={open} onClose={() => !busy && onClose()} title={done ? 'Payment saved' : preset ? `Record payment · ${preset.name}` : 'Record payment'}>
       {done ? (
         <div className="grid" style={{ gap: 12, marginTop: 10 }}>
+          <div className="pay-ok">✓ Payment saved</div>
           <div>{inr(done.amt)} recorded and <b>invoice Srl. No. {done.inv.no}</b> created for {done.inv.title} {done.inv.name}.</div>
           <div className="row" style={{ gap: 8 }}>
             <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => nav('/invoices/' + done.inv.id)}><Icon name="file" size={16} /> Open & print invoice</button>
@@ -142,7 +150,7 @@ export function RecordPaymentModal({ open, onClose, patients, preset, onSaved })
             </div>
             <div className="field" style={{ flex: 1.4 }}>
               <label htmlFor="rp-note">Note (optional)</label>
-              <input id="rp-note" className="input" value={f.note} onChange={set('note')} placeholder="e.g. UPI ref, part payment" maxLength={200} />
+              <input spellCheck autoCorrect="on" autoCapitalize="sentences" id="rp-note" className="input" value={f.note} onChange={set('note')} placeholder="e.g. UPI ref, part payment" maxLength={200} />
             </div>
           </div>
           <label className="pay-inv-toggle">
@@ -164,10 +172,12 @@ export function RecordPaymentModal({ open, onClose, patients, preset, onSaved })
                   <select id="rp-item" className="input" value={f.item} onChange={set('item')}>{INVOICE_ITEMS.map((x) => <option key={x}>{x}</option>)}</select>
                 </div>
               </div>
-              <div className="field"><label htmlFor="rp-detail">Details (optional)</label><input id="rp-detail" className="input" value={f.detail} onChange={set('detail')} placeholder="e.g. tooth 36, sitting 2" maxLength={300} /></div>
+              <div className="field"><label htmlFor="rp-detail">Details (optional)</label><input spellCheck autoCorrect="on" autoCapitalize="sentences" id="rp-detail" className="input" value={f.detail} onChange={set('detail')} placeholder="e.g. tooth 36, sitting 2" maxLength={300} /></div>
             </>
           )}
-          <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : f.invoice ? 'Save payment & create invoice' : 'Save payment'}</button>
+          <button className="btn btn-primary" onClick={save} disabled={busy}>
+            {busy ? <><span className="btn-spin" aria-hidden="true" /> Saving… please wait</> : f.invoice ? 'Save payment & create invoice' : 'Save payment'}
+          </button>
         </div>
       )}
     </Modal>
@@ -372,7 +382,7 @@ function PaymentsTab({ version, onChanged }) {
             </div>
             <div className="row">
               <div className="field" style={{ flex: 1 }}><label htmlFor="pe-date">Date</label><input id="pe-date" type="date" max={today()} className="input" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} /></div>
-              <div className="field" style={{ flex: 1.4 }}><label htmlFor="pe-note">Note</label><input id="pe-note" className="input" value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} maxLength={200} /></div>
+              <div className="field" style={{ flex: 1.4 }}><label htmlFor="pe-note">Note</label><input spellCheck autoCorrect="on" autoCapitalize="sentences" id="pe-note" className="input" value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} maxLength={200} /></div>
             </div>
             <div className="muted small">Changing the amount also corrects {edit.name}’s balance.</div>
             <button className="btn btn-primary" onClick={saveEdit} disabled={busy}>{busy ? 'Saving…' : 'Save payment'}</button>
