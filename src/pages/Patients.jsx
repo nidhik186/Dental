@@ -127,7 +127,7 @@ export default function Patients() {
             <motion.div key={p.id} layout initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={{ delay: Math.min(i * 0.03, 0.4) }}>
               <TiltCard className="pcard" onClick={() => nav('/patients/' + p.id)} delay={0}>
                 <div className="row">
-                  <div className="mini-avatar">{initials(p.name)}</div>
+                  <div className={'mini-avatar' + (p.photo?.url ? ' has-photo' : '')} style={p.photo?.url ? { backgroundImage: `url("${p.photo.url}")` } : undefined}>{!p.photo?.url && initials(p.name)}</div>
                   <div style={{ minWidth: 0 }}>
                     <b style={{ display: 'block' }}>{p.name}</b>
                     <span className="muted small">{p.id} · {age(p.dob)} yrs · {p.gender}</span>

@@ -342,6 +342,53 @@ export async function uploadFiles(id, files, category = 'Other') {
   return delay(p);
 }
 
+// Profile picture: cropped to a centred square and resized to 512 px before upload.
+async function squarePhoto(file, size = 512) {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  canvas.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
+  bmp.close?.();
+  return new Promise((ok, fail) => canvas.toBlob((b) => (b ? ok(b) : fail(new Error('Could not read the photo'))), 'image/jpeg', 0.88));
+}
+
+export async function setPatientPhoto(id, file) {
+  let blob;
+  try {
+    blob = await squarePhoto(file);
+  } catch {
+    report('That photo could not be read. Try a JPG or PNG.');
+    throw new Error('Bad image');
+  }
+  if (await isDb()) {
+    const fd = new FormData();
+    fd.append('photo', new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
+    return api(`/patients/${encodeURIComponent(id)}/photo`, { method: 'POST', body: fd });
+  }
+  // Demo mode: keep the small picture in this browser.
+  const url = await new Promise((ok) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result);
+    r.readAsDataURL(blob);
+  });
+  const db = load();
+  const p = db.patients.find((x) => x.id === id);
+  if (!p) throw new Error('Patient not found');
+  p.photo = { url, date: today() };
+  save(db);
+  return delay(p);
+}
+
+export async function removePatientPhoto(id) {
+  if (await isDb()) return api(`/patients/${encodeURIComponent(id)}/photo`, { method: 'DELETE' });
+  const db = load();
+  const p = db.patients.find((x) => x.id === id);
+  if (p) delete p.photo;
+  save(db);
+  return delay(p);
+}
+
 export async function deleteFile(id, fileId) {
   if (await isDb()) return api(`/patients/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
   return getPatient(id);

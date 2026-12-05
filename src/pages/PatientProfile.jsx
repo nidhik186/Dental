@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Badge, Card, CountUp, Icon, Modal, useToast } from '../components/ui.jsx';
 import { bridgeLabel, bridgeOf, ChartEditor, chartTypeFor, findingLabel, marksOf } from '../components/ToothChart.jsx';
-import { age, balance, createAppointment, deleteFile, getCosts, getInvoices, getPatient, getPatients, getPayments, estimateTotal, inr, initials, planTotal, today, updateCost, updatePatient, uploadFiles } from '../data/store.js';
+import { age, balance, createAppointment, deleteFile, getCosts, getInvoices, getPatient, getPatients, getPayments, estimateTotal, inr, initials, planTotal, today, removePatientPhoto, setPatientPhoto, updateCost, updatePatient, uploadFiles } from '../data/store.js';
 import { BookModal, PatientSearch } from './Dashboard.jsx';
 import { LabTable, LabWorkModal } from './Costing.jsx';
 import { RecordPaymentModal } from './Billing.jsx';
@@ -63,6 +63,82 @@ function DentalChartCard({ p, selected, setSelected, onUpdate, delay }) {
         )}
       </AnimatePresence>
     </Card>
+  );
+}
+
+// Profile picture: click to take a photo, upload one, or remove it.
+function PhotoAvatar({ p, setP }) {
+  const toast = useToast();
+  const [menu, setMenu] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const camera = useRef();
+  const picker = useRef();
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e) => !e.target.closest?.('.avatar-wrap') && setMenu(false);
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [menu]);
+  async function upload(file) {
+    if (!file) return;
+    setMenu(false);
+    setBusy(true);
+    try {
+      setP(await setPatientPhoto(p.id, file));
+      toast('Photo updated');
+    } catch {
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove() {
+    setMenu(false);
+    if (!confirm(`Remove ${p.name}’s photo?`)) return;
+    setBusy(true);
+    try {
+      setP(await removePatientPhoto(p.id));
+      toast('Photo removed');
+    } catch {
+    } finally {
+      setBusy(false);
+    }
+  }
+  const pick = (ref) => (e) => {
+    upload(e.target.files?.[0]);
+    e.target.value = '';
+  };
+  return (
+    <div className="avatar-wrap">
+      <motion.button
+        type="button"
+        className={'avatar avatar-btn' + (p.photo?.url ? ' has-photo' : '')}
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        transition={{ type: 'spring', stiffness: 200, damping: 14, delay: 0.1 }}
+        onClick={() => setMenu((m) => !m)}
+        aria-label={p.photo?.url ? 'Change photo' : 'Add photo'}
+        aria-haspopup="menu"
+        aria-expanded={menu}
+        disabled={busy}
+        style={p.photo?.url ? { backgroundImage: `url("${p.photo.url}")` } : undefined}
+      >
+        {!p.photo?.url && initials(p.name)}
+        <span className="avatar-cam" aria-hidden="true">
+          {busy ? <span className="btn-spin dark" /> : (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></svg>
+          )}
+        </span>
+      </motion.button>
+      {menu && (
+        <div className="avatar-menu" role="menu">
+          <button type="button" role="menuitem" onClick={() => camera.current.click()}>Take photo</button>
+          <button type="button" role="menuitem" onClick={() => picker.current.click()}>Upload photo</button>
+          {p.photo?.url && <button type="button" role="menuitem" className="danger" onClick={remove}>Remove photo</button>}
+        </div>
+      )}
+      <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={pick(camera)} />
+      <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={pick(picker)} />
+    </div>
   );
 }
 
@@ -612,9 +688,7 @@ export default function PatientProfile() {
       <Card delay={0} style={{ marginBottom: 20, paddingBottom: 0 }}>
         <div className="row between" style={{ flexWrap: 'wrap', gap: 16 }}>
           <div className="prof-head">
-            <motion.div className="avatar" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 14, delay: 0.1 }}>
-              {initials(p.name)}
-            </motion.div>
+            <PhotoAvatar p={p} setP={setP} />
             <div>
               <h1>{p.name} <Badge>{p.status}</Badge></h1>
               <div style={{ color: 'var(--ink-2)', fontSize: 14, marginTop: 4, lineHeight: 1.6 }}>

@@ -12,7 +12,7 @@ const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 const isTime = (s) => /^\d{2}:\d{2}$/.test(s || '');
 
 // Fields the client may never overwrite directly.
-const LOCKED = ['_id', 'id', 'createdAt', 'updatedAt', 'paid'];
+const LOCKED = ['_id', 'id', 'createdAt', 'updatedAt', 'paid', 'photo'];
 const strip = (body = {}) => {
   const out = { ...body };
   for (const k of LOCKED) delete out[k];
@@ -364,6 +364,32 @@ api.delete('/invoices/:id', wrap(async (req, res) => {
 
 // ---------- Files (X-rays, reports) stored in MongoDB GridFS ----------
 const FILE_CATEGORIES = ['Case paper', 'X-ray', 'Report', 'Photo', 'Other'];
+
+// Profile picture: one image per patient, kept in GridFS like other files.
+async function removePhotoFile(p) {
+  if (!p?.photo?.fileId) return;
+  try {
+    await bucket().delete(new mongoose.Types.ObjectId(p.photo.fileId));
+  } catch {}
+}
+api.post('/patients/:id/photo', upload.single('photo'), wrap(async (req, res) => {
+  const f = req.file;
+  if (!f || !/^image\/(jpeg|png|webp)$/.test(f.mimetype)) return res.status(400).json({ error: 'Choose a JPG, PNG or WebP photo' });
+  const p = await Patient.findOne({ id: req.params.id });
+  if (!p) return res.status(404).json({ error: 'Patient not found' });
+  const stream = bucket().openUploadStream('profile-' + p.id + '.jpg', { metadata: { patientId: p.id, contentType: f.mimetype, kind: 'photo' } });
+  await new Promise((ok, fail) => Readable.from(f.buffer).pipe(stream).on('finish', ok).on('error', fail));
+  const fileId = String(stream.id);
+  await removePhotoFile(p);
+  const updated = await Patient.findOneAndUpdate({ id: p.id }, { $set: { photo: { fileId, url: `/api/files/${fileId}`, date: localDate() } } }, { new: true });
+  res.status(201).json(updated);
+}));
+api.delete('/patients/:id/photo', wrap(async (req, res) => {
+  const p = await Patient.findOne({ id: req.params.id });
+  if (!p) return res.status(404).json({ error: 'Patient not found' });
+  await removePhotoFile(p);
+  res.json(await Patient.findOneAndUpdate({ id: p.id }, { $unset: { photo: 1 } }, { new: true }));
+}));
 
 api.post('/patients/:id/files', upload.array('files'), wrap(async (req, res) => {
   const category = FILE_CATEGORIES.includes(req.body?.category) ? req.body.category : 'Other';
