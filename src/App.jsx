@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useState } from 'react';
+import { loadPage } from './data/loadPage.js';
 import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Icon, Page, ToastProvider, useToast } from './components/ui.jsx';
@@ -18,15 +19,15 @@ const loaders = {
   invoices: () => import('./pages/Invoices.jsx'),
   billing: () => import('./pages/Billing.jsx'),
 };
-const Patients = lazy(loaders.patients);
-const NewPatient = lazy(loaders.newPatient);
-const PatientProfile = lazy(loaders.profile);
-const Costing = lazy(loaders.costing);
-const Appointments = lazy(loaders.appointments);
-const Reports = lazy(loaders.reports);
-const Billing = lazy(loaders.billing);
-const InvoiceList = lazy(() => loaders.invoices().then((m) => ({ default: m.InvoiceList })));
-const InvoiceEditor = lazy(() => loaders.invoices().then((m) => ({ default: m.InvoiceEditor })));
+const Patients = lazy(() => loadPage(loaders.patients));
+const NewPatient = lazy(() => loadPage(loaders.newPatient));
+const PatientProfile = lazy(() => loadPage(loaders.profile));
+const Costing = lazy(() => loadPage(loaders.costing));
+const Appointments = lazy(() => loadPage(loaders.appointments));
+const Reports = lazy(() => loadPage(loaders.reports));
+const Billing = lazy(() => loadPage(loaders.billing));
+const InvoiceList = lazy(() => loadPage(loaders.invoices).then((m) => ({ default: m.InvoiceList })));
+const InvoiceEditor = lazy(() => loadPage(loaders.invoices).then((m) => ({ default: m.InvoiceEditor })));
 function preloadPages() {
   const run = () => Object.values(loaders).forEach((load) => load().catch(() => {}));
   if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 4000 });
@@ -39,6 +40,24 @@ function PageLoading() {
       <span /><span /><span />
     </div>
   );
+}
+
+// If a page can't be opened, say so instead of leaving a blank screen.
+class PageError extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="card" role="alert" style={{ maxWidth: 460 }}>
+        <h3>This page could not be opened</h3>
+        <p className="muted">Check the internet connection, then reload. Saved records are not affected.</p>
+        <button className="btn btn-primary" onClick={() => window.location.reload()}>Reload</button>
+      </div>
+    );
+  }
 }
 
 export const CLINIC_NAME = 'Dr. Nidhi Khandelwal';
@@ -262,6 +281,7 @@ export default function App() {
             </button>
           </div>
           {!splash && status.mode !== 'checking' && status.loggedIn && (
+            <PageError key={location.pathname}>
             <Suspense fallback={<PageLoading />}>
               {/* Pages switch instantly and fade in. (No "wait for the old page to
                   fade out" step: that could get stuck and leave the old page showing.) */}
@@ -282,6 +302,7 @@ export default function App() {
                 <Route path="*" element={<Page><Placeholder title="Page not found" icon="tooth" /></Page>} />
               </Routes>
             </Suspense>
+            </PageError>
           )}
         </main>
       </div>
