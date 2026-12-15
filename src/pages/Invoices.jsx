@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Card, CountUp, Icon, TiltCard, useToast } from '../components/ui.jsx';
+import { Card, CountUp, Icon, Modal, TiltCard, useToast } from '../components/ui.jsx';
 import InvoicePaper, { fmtDMY, money } from '../components/InvoicePaper.jsx';
-import { deleteInvoice, getInvoice, getInvoices, getPatient, getPatients, saveInvoice, today } from '../data/store.js';
+import { deleteInvoice, getInvoice, getInvoices, getPatient, getPatients, getPayments, saveInvoice, today } from '../data/store.js';
+import { fillFromRecord } from '../data/invoiceFill.js';
+import { invoicePdf } from '../data/invoicePdf.jsx';
 import { invoiceMessage, waUrl } from '../data/whatsapp.js';
 import { invoiceStatus, invoiceTotals, lineAmount, normalizeInvoice } from '../data/invoice.js';
 
@@ -26,20 +28,81 @@ function forEditing(inv) {
 }
 const STATUS_CLASS = { Paid: 'b-done', 'Partly paid': 'b-wait', Due: 'b-noshow' };
 
-// Opens WhatsApp with the invoice details typed in.
-function WhatsAppButton({ inv, patients, label = 'WhatsApp' }) {
+// Sends an invoice with its PDF. Phones (and some computers) can hand the file
+// straight to WhatsApp through the share menu. A WhatsApp chat link can't carry a
+// file, so the other route downloads the PDF and opens the patient's chat.
+function WhatsAppButton({ inv, patients }) {
+  const toast = useToast();
   const phone = patients.find((p) => p.id === inv.patientId)?.phone;
+  const [open, setOpen] = useState(false);
+  const [file, setFile] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const text = invoiceMessage(inv);
+  const onPhone = window.matchMedia('(pointer: coarse)').matches;
+
+  // Made before the buttons are pressed: browsers only open the share menu
+  // directly from a tap, not after waiting for a file.
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    setFile(null);
+    setFailed(false);
+    invoicePdf(inv, patients)
+      .then((f) => alive && setFile(f))
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [open, inv, patients]);
+  const canShare = Boolean(file && navigator.canShare?.({ files: [file] }));
+
+  async function share() {
+    try {
+      await navigator.share({ files: [file], text });
+      setOpen(false);
+    } catch (e) {
+      if (e.name !== 'AbortError') toast('Sharing did not work here. Use “Download PDF & open chat”.');
+    }
+  }
+  function download() {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  const shareBtn = canShare && (
+    <button className={'btn ' + (onPhone ? 'wa-btn' : '')} onClick={share}>Share PDF (choose WhatsApp)</button>
+  );
+
   return (
-    <a
-      className="btn wa-btn"
-      href={waUrl(phone, invoiceMessage(inv))}
-      target="_blank"
-      rel="noreferrer"
-      onClick={(e) => e.stopPropagation()}
-      title={phone ? `Opens WhatsApp to ${phone} with the invoice details` : 'No phone number on record: WhatsApp will ask who to send it to'}
-    >
-      {label}
-    </a>
+    // Clicks in here (popup included) must not open the invoice row underneath.
+    <span className="wa-send" onClick={(e) => e.stopPropagation()}>
+      <button className="btn wa-btn" onClick={() => setOpen(true)}>WhatsApp</button>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Send ${inv.id}`}>
+        <div className="grid" style={{ gap: 12, marginTop: 6 }}>
+          <div className="small">
+            To <b>{inv.title} {inv.name}</b>{phone ? ` · ${phone}` : ' · no phone number on record'}
+          </div>
+          {!file && !failed && <div className="muted small" role="status">Preparing the PDF…</div>}
+          {failed && <div className="small red" role="alert">The PDF could not be made. You can still send the message, or use Print / PDF on the invoice.</div>}
+          {onPhone && shareBtn}
+          {file && (
+            <>
+              <a className={'btn ' + (onPhone && canShare ? '' : 'wa-btn')} href={waUrl(phone, text)} target="_blank" rel="noreferrer" onClick={download}>
+                Download PDF & open chat
+              </a>
+              <div className="muted small">
+                In the chat, attach <b>{file.name}</b> from your Downloads folder (drag it in, or use the attach button), then send.
+              </div>
+            </>
+          )}
+          {!onPhone && shareBtn}
+          <a className="btn" href={waUrl(phone, text)} target="_blank" rel="noreferrer">Send message only</a>
+        </div>
+      </Modal>
+    </span>
   );
 }
 
@@ -190,14 +253,52 @@ export function InvoiceEditor() {
       const fresh = blank();
       setInv(fresh);
       setDirty(false);
-      if (pid) getPatient(pid).then((p) => p && setInv({ ...fresh, name: p.name, patientId: p.id, title: p.gender === 'Female' ? 'Mrs.' : 'Mr.' }));
+      if (pid)
+        getPatient(pid).then((p) => {
+          if (!p) return;
+          const next = { ...fresh, name: p.name, patientId: p.id, title: p.gender === 'Female' ? 'Mrs.' : 'Mr.' };
+          setInv(next);
+          fill(next);
+        });
     }
   }, [id, fromPatient]);
 
+  const [unmatched, setUnmatched] = useState([]);
   const change = (next) => {
+    const newPatient = next.patientId && next.patientId !== inv.patientId;
     setInv(next);
     setDirty(true);
+    if (newPatient) setUnmatched([]);
+    if (!inv.id && newPatient) fill(next);
   };
+
+  // Brings in the patient's treatments and payments. Lines typed by hand are only
+  // replaced when the button is pressed (asked = true), and after confirming.
+  async function fill(target, asked = false) {
+    const pid = target.patientId;
+    const typed = (x) => x.items.some((it) => (it.description.trim() || Number(it.rate) > 0) && !it.ref && it.description !== 'Dental treatment');
+    if (!asked && typed(target)) return;
+    if (asked && typed(target) && !confirm('Replace the lines on this invoice with the patient’s treatments and payments?')) return;
+    let got;
+    try {
+      const [p, invoices, payments] = await Promise.all([getPatient(pid), getInvoices(pid), getPayments(pid)]);
+      if (!p) return;
+      got = fillFromRecord(p, invoices, payments, target.id);
+    } catch {
+      return; // the data layer has shown the error
+    }
+    if (!got.items.length) {
+      toast(got.skipped ? 'All treatments are already on earlier invoices' : 'No treatments or payments to bill yet');
+      // Don't leave another patient's lines behind.
+      if (!asked) setInv((cur) => (cur.patientId === pid && !typed(cur) ? { ...cur, items: blank().items, paid: '', mode: '' } : cur));
+      return;
+    }
+    // Ignore the answer if the patient was changed, or lines were typed, meanwhile.
+    setInv((cur) => (cur.patientId !== pid || (!asked && typed(cur)) ? cur : { ...cur, items: got.items, paid: got.paid || '', mode: got.mode || cur.mode }));
+    setDirty(true);
+    setUnmatched(got.unmatched);
+    toast(`Filled ${got.items.length} item${got.items.length === 1 ? '' : 's'} from the patient’s record${got.skipped ? ` (${got.skipped} already invoiced)` : ''}`);
+  }
 
   async function save() {
     if (!inv.name.trim()) {
@@ -270,8 +371,14 @@ export function InvoiceEditor() {
         </div>
       </div>
       <p className="muted small no-print" style={{ marginTop: -14, marginBottom: 18 }}>
-        Type straight onto the invoice. Pick the patient from the list to link it to their record. Add as many lines as you need; empty lines are left out when saved.
+        Pick the patient and their treatments and payments fill in automatically. You can change anything before saving.{' '}
+        {inv.patientId && <button type="button" className="link" onClick={() => fill(inv, true)}>Fill again from patient record</button>}
       </p>
+      {unmatched.length > 0 && (
+        <p className="small red" role="status">
+          Please check: this patient already has {unmatched.join(', ')}. If any of these treatments or payments are on it, remove them here so they are not billed twice.
+        </p>
+      )}
       <FitStage>
         <InvoicePaper inv={inv} onChange={change} patientList={patients} />
       </FitStage>

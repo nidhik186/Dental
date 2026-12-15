@@ -99,6 +99,7 @@ const invoiceSchema = new mongoose.Schema(
         qty: { type: Number, default: 1, min: 0 },
         rate: { type: Number, default: 0, min: 0 },
         amount: { type: Number, default: 0, min: 0 },
+        ref: { type: String, default: '', maxlength: 200 },
       },
     ],
     subtotal: { type: Number },

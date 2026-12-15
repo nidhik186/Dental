@@ -1244,7 +1244,7 @@ textarea.zi-in.zi-notes { min-height: 18mm; resize: vertical; }
   body.print-invoice .inv-paper.zi { width: 210mm; height: 297mm; min-height: 0; padding: 14mm 14mm 16mm; }
   .zi .print-only { display: inline !important; }
 }
-@media (max-width: 820px) {
+@media screen {
   .inv-stage .inv-paper.zi { zoom: var(--inv-zoom, 1); }
 }
 .inv-paper.zi .print-only { display: none; }
@@ -1267,3 +1267,8 @@ textarea.zi-in.zi-notes { min-height: 18mm; resize: vertical; }
   .page-head > .row.inv-actions { flex-wrap: wrap; }
   .page-head > .row.inv-actions > .btn { flex: 1 1 40%; }
 }
+
+/* Send invoice popup */
+.modal .wa-btn, .modal a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; min-height: 44px; font-size: 14px; }
+.wa-send { display: contents; }
+@media (max-width: 820px) { .inv-tbl .c-wa .wa-btn { width: 100%; } .page-head > .row.inv-actions .wa-send > .btn { flex: 1 1 40%; height: 44px; justify-content: center; } }

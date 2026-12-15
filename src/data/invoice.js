@@ -12,6 +12,7 @@ export function normalizeInvoice(inv) {
       return {
         description: it.description || '',
         detail: it.detail || '',
+        ref: it.ref || '',
         // One amount per line: an older "2 x 300" line becomes a single 600.
         qty: 1,
         rate: hasRate ? r2((it.qty ?? 1) * it.rate) : it.amount ?? '',

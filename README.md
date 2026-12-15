@@ -116,12 +116,16 @@ mongorestore --uri="YOUR_MONGODB_URI" --gzip --archive=dental.archive.gz --drop
 | GET / POST | `/costs/material`, `/costs/lab` | list / add a cost (name, price) |
 | PATCH / DELETE | `/costs/:type/:id` | update (e.g. lab status) / delete a cost entry |
 | GET | `/costs/lab?patientId=` | lab work for one patient |
-| GET | `/payments?from=&to=` | payments in a date range (Reports) |
+| GET | `/payments?from=&to=` | payments in a date range (Billing, Reports) |
+| PATCH / DELETE | `/payments/:payId` | correct / remove a payment (the patient's balance follows) |
+| GET | `/payments-last` | each patient's last payment date (Pending dues) |
+| DELETE | `/patients/:id` | delete a patient, their appointments and files |
+| POST / DELETE | `/patients/:id/photo` | set (multipart field `photo`) / remove the profile picture |
 
 ## Code map
 - `server/`: `app.js` (Express app), `index.js` (long-running server), `api.js` (routes), `models.js` (schemas), `auth.js` (login), `seed.js` (demo data).
 - `api/index.js` + `vercel.json`: Vercel serverless entry and routing.
 - `src/data/store.js`: the only place the screens get data from; picks database or demo mode.
-- Screens: `src/pages/Dashboard.jsx`, `Patients.jsx`, `NewPatient.jsx`, `PatientProfile.jsx`, `Costing.jsx` (Material costing and Lab costing), `Appointments.jsx` (week view, check-in, reschedule), `Invoices.jsx` + `components/InvoicePaper.jsx` (invoices, printed on A5).
+- Screens: `src/pages/Dashboard.jsx`, `Patients.jsx`, `NewPatient.jsx`, `PatientProfile.jsx`, `Costing.jsx` (Material costing and Lab costing), `Billing.jsx` (payments ledger, record payment, pending dues, day closing), `Appointments.jsx` (week view, check-in, reschedule), `Invoices.jsx` + `components/InvoicePaper.jsx` (invoices, printed on A5).
 
 The clinic name shown in the app is `CLINIC_NAME` in `src/App.jsx`. The doctor's details printed on invoices and the 8 invoice lines are in `src/config.js`.

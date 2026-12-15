@@ -326,6 +326,7 @@ function invoiceData(b = {}) {
       qty,
       rate: Math.max(0, rate),
       amount: Math.max(0, money2(qty * rate)),
+      ref: String(it?.ref || '').slice(0, 200), // which treatment this line came from
     };
   }).filter((it) => it.description && it.amount > 0);
   if (!items.length) return { error: 'Add at least one item with an amount' };
