@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Card, CountUp, Icon, Modal, TiltCard, useToast } from '../components/ui.jsx';
 import { DOCTOR, INVOICE_ITEMS } from '../config.js';
+import { waUrl } from '../data/whatsapp.js';
 import { addPayment, balance, deletePayment, getLastPaid, getPatients, getPaymentsRange, inr, saveInvoice, today, updatePayment } from '../data/store.js';
 
 // ---------- helpers ----------
@@ -29,12 +30,9 @@ function rangeFor(key, custom) {
   return custom;
 }
 
-// WhatsApp needs the number with country code, digits only.
+// Balance reminder, typed into WhatsApp ready to send.
 function waLink(p) {
-  let n = String(p.phone || '').replace(/\D/g, '');
-  if (n.length === 10) n = '91' + n;
-  const msg = `Dear ${p.name}, this is a gentle reminder from ${DOCTOR}'s dental clinic that a balance of ${inr(balance(p))} is pending for your treatment. You can pay at your next visit or by UPI. Thank you!`;
-  return `https://wa.me/${n}?text=${encodeURIComponent(msg)}`;
+  return waUrl(p.phone, `Dear ${p.name}, this is a gentle reminder from ${DOCTOR}'s dental clinic that a balance of ${inr(balance(p))} is pending for your treatment. You can pay at your next visit or by UPI. Thank you!`);
 }
 
 // ---------- Record payment (any patient) ----------
@@ -75,7 +73,10 @@ export function RecordPaymentModal({ open, onClose, patients, preset, onSaved })
             title: f.title,
             name: patient.name,
             patientId: patient.id,
-            items: INVOICE_ITEMS.map((d) => ({ description: d, detail: d === f.item ? f.detail.trim() : '', amount: d === f.item ? amt : '' })),
+            items: [{ description: f.item, detail: f.detail.trim(), qty: 1, rate: amt }],
+            paid: amt,
+            mode: f.mode,
+            notes: 'Thank you for choosing our clinic.',
           });
         } catch {
           toast('Payment saved, but the invoice could not be created');

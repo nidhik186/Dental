@@ -32,6 +32,12 @@ if (force) {
 await Patient.insertMany(seedPatients);
 const today = localDate();
 await Appointment.insertMany(seedAppointments.map((a) => ({ ...a, date: today })));
+// Line amounts and totals for a demo invoice.
+const invoiceSums = (inv) => {
+  const items = inv.items.map((it) => ({ ...it, amount: it.qty * it.rate }));
+  const subtotal = items.reduce((s, it) => s + it.amount, 0);
+  return { items, subtotal, total: subtotal - (inv.discount || 0) };
+};
 const dayFrom = (n) => localDate(new Date(Date.now() + n * 86400000));
 await Appointment.insertMany(seedOtherDays.map(({ day, ...a }) => ({ ...a, date: dayFrom(day) })));
 await Cost.insertMany(seedCosts.map(({ day, due, ...c }, i) => ({ ...c, id: 'CS-demo' + i, date: dayFrom(day), due: due == null ? '' : dayFrom(due) })));
@@ -41,7 +47,7 @@ await Invoice.insertMany(
     no: i + 1,
     id: 'INV-' + String(i + 1).padStart(5, '0'),
     date: dayFrom(day),
-    total: inv.items.reduce((s, it) => s + it.amount, 0),
+    ...invoiceSums(inv),
   }))
 );
 await Counter.findOneAndUpdate({ _id: 'invoice' }, { $max: { seq: seedInvoices.length } }, { upsert: true });

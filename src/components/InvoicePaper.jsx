@@ -1,12 +1,19 @@
-// The clinic invoice, laid out like the printed pad (A5 portrait).
+// The clinic invoice: a clean A4 layout (logo and clinic details, bill-to,
+// line items with amounts, totals, amount in words, notes, signature).
 // With `onChange` it is editable on screen; printing always shows the clean
 // filled-in version (inputs are swapped for text with .print-only).
-import { CLINIC } from '../config.js';
+import { CLINIC, INVOICE_ITEMS } from '../config.js';
+import { amountInWords, invoiceTotals, lineAmount } from '../data/invoice.js';
 
-const TITLES = ['Mr.', 'Mrs.', 'Miss'];
+const TITLES = ['Mr.', 'Mrs.', 'Miss', 'Ms.', 'Master', 'Baby'];
+const MODES = ['UPI', 'Cash', 'Card', 'Bank transfer'];
+// Suggestions for the item name (any other text can be typed).
+const ITEM_SUGGESTIONS = [...INVOICE_ITEMS, 'Scaling & Polishing', 'Crown (Zirconia)', 'Crown (PFM)', 'Bridge', 'Denture', 'X-ray (IOPA)', 'OPG', 'Teeth Whitening', 'Aligners', 'Medicines'];
 
 export const fmtDMY = (d) => (d ? d.split('-').reverse().join('/') : '');
 export const money = (n) => (Number(n) ? Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '');
+const rs = (n) => '₹' + (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const longDate = (d) => (d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 
 export function ClinicLogo({ size = 86 }) {
   // Molar crown on a threaded implant, line drawing.
@@ -26,132 +33,196 @@ export function ClinicLogo({ size = 86 }) {
   );
 }
 
-function Field({ value, display = value, onChange, edit, className = '', ...rest }) {
+// An editable value: an input on screen, plain text when printed (or when read-only).
+function Edit({ edit, value, display = value, onChange, className = '', input = 'input', ...rest }) {
+  if (!edit) return <span className={className}>{display}</span>;
+  const Tag = input;
   return (
-    <span className={'inv-fill ' + className}>
-      {edit ? (
-        <input className="screen-only" value={value} onChange={(e) => onChange(e.target.value)} {...rest} />
-      ) : null}
-      <span className={edit ? 'print-only' : ''}>{display}</span>
-    </span>
+    <>
+      <Tag className={'zi-in screen-only ' + className} value={value ?? ''} onChange={(e) => onChange(e.target.value)} {...rest} />
+      <span className={'print-only ' + className}>{display}</span>
+    </>
   );
 }
 
-export default function InvoicePaper({ inv, onChange, patientList }) {
+export default function InvoicePaper({ inv, onChange, patientList = [] }) {
   const edit = Boolean(onChange);
   const set = (k, v) => onChange({ ...inv, [k]: v });
   const setItem = (i, k, v) => onChange({ ...inv, items: inv.items.map((it, j) => (j === i ? { ...it, [k]: v } : it)) });
-  const total = inv.items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+  const addItem = () => onChange({ ...inv, items: [...inv.items, { description: '', detail: '', qty: 1, rate: '' }] });
+  const removeItem = (i) => onChange({ ...inv, items: inv.items.filter((_, j) => j !== i) });
+  const t = invoiceTotals(inv);
+  const patient = patientList.find((p) => p.id === inv.patientId);
+  const num = (v) => v.replace(/[^\d.]/g, '');
+  const shownItems = edit ? inv.items : inv.items.filter((it) => it.description && lineAmount(it) > 0);
 
   return (
-    <div className="inv-paper">
-      <header className="inv-head">
-        <div className="inv-logo"><ClinicLogo /></div>
-        <div className="inv-doc">
-          <div className="inv-name">
-            {CLINIC.doctor}
-            <small>{CLINIC.degree}</small>
-          </div>
-          <div>{CLINIC.speciality}</div>
-          <div>Regd. No.: {CLINIC.regdNo}</div>
-          <div className="inv-phone">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z" />
-            </svg>
-            {CLINIC.phone}
+    <div className="inv-paper zi">
+      {/* Header: clinic on the left, INVOICE on the right */}
+      <header className="zi-head">
+        <div className="zi-clinic">
+          <div className="zi-logo"><ClinicLogo size={64} /></div>
+          <div>
+            <div className="zi-doctor">{CLINIC.doctor} <small>{CLINIC.degree}</small></div>
+            <div>{CLINIC.speciality}</div>
+            <div>Regd. No.: {CLINIC.regdNo}</div>
+            <div>{CLINIC.address1} {CLINIC.address2}</div>
+            <div>Phone: {CLINIC.phone}</div>
           </div>
         </div>
+        <div className="zi-title">
+          <div className="zi-word">INVOICE</div>
+          <div className="zi-no"># {inv.id || 'New'}</div>
+          <div className="zi-due-label">Balance Due</div>
+          <div className="zi-due">{rs(t.balance)}</div>
+        </div>
       </header>
-      <div className="inv-address">
-        <div>{CLINIC.address1}</div>
-        <div>{CLINIC.address2}</div>
-      </div>
 
-      <hr className="inv-rule" />
+      {/* Bill to + invoice facts */}
+      <section className="zi-meta">
+        <div className="zi-billto">
+          <div className="zi-label">Bill To</div>
+          <div className="zi-name">
+            {edit ? (
+              <>
+                <select className="zi-in zi-title-sel screen-only" value={inv.title} onChange={(e) => set('title', e.target.value)} aria-label="Title">
+                  {TITLES.map((x) => <option key={x}>{x}</option>)}
+                </select>
+                <input
+                  className="zi-in zi-name-in screen-only"
+                  value={inv.name}
+                  list="zi-patients"
+                  placeholder="Patient name"
+                  aria-label="Patient name"
+                  autoComplete="off"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const p = patientList.find((x) => x.name === v);
+                    onChange({ ...inv, name: v, patientId: p ? p.id : '', title: p ? (p.gender === 'Female' ? 'Mrs.' : 'Mr.') : inv.title });
+                  }}
+                />
+                <datalist id="zi-patients">{patientList.map((p) => <option key={p.id} value={p.name}>{p.id} · {p.phone}</option>)}</datalist>
+                <span className="print-only">{inv.title} {inv.name}</span>
+              </>
+            ) : (
+              <span>{inv.title} {inv.name}</span>
+            )}
+          </div>
+          {(inv.patientId || patient?.phone) && (
+            <div className="zi-sub">{[inv.patientId, patient?.phone].filter(Boolean).join(' · ')}</div>
+          )}
+          {patient?.address && <div className="zi-sub">{patient.address}</div>}
+        </div>
+        <table className="zi-facts">
+          <tbody>
+            <tr>
+              <td>Invoice Date :</td>
+              <td><Edit edit={edit} value={inv.date} display={longDate(inv.date)} onChange={(v) => set('date', v)} type="date" aria-label="Invoice date" /></td>
+            </tr>
+            {inv.patientId && <tr><td>Patient ID :</td><td>{inv.patientId}</td></tr>}
+            {(edit || inv.mode) && (
+              <tr>
+                <td>Payment Mode :</td>
+                <td>
+                  {edit ? (
+                    <>
+                      <select className="zi-in screen-only" value={inv.mode || ''} onChange={(e) => set('mode', e.target.value)} aria-label="Payment mode">
+                        <option value="">—</option>
+                        {MODES.map((m) => <option key={m}>{m}</option>)}
+                      </select>
+                      <span className="print-only">{inv.mode}</span>
+                    </>
+                  ) : inv.mode}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </section>
 
-      <div className="inv-line two">
-        <span className="inv-pair">
-          Srl. No.:<span className="inv-fill"><span>{inv.no || ''}</span></span>
-        </span>
-        <span className="inv-pair">
-          Date:
-          <span className="inv-fill">
-            {edit && <input className="screen-only" type="date" value={inv.date} onChange={(e) => set('date', e.target.value)} aria-label="Date" />}
-            <span className={edit ? 'print-only' : ''}>{fmtDMY(inv.date)}</span>
-          </span>
-        </span>
-      </div>
-
-      <div className="inv-line">
-        <span className="inv-for">
-          For{' '}
-          {TITLES.map((t, i) => (
-            <span key={t}>
-              {edit ? (
-                <button type="button" className={'inv-title' + (inv.title === t ? ' on' : '')} onClick={() => set('title', t)} aria-pressed={inv.title === t}>{t}</button>
-              ) : (
-                <span className={'inv-title' + (inv.title === t ? ' on' : '')}>{t}</span>
-              )}
-              {i < TITLES.length - 1 ? ' / ' : ''}
-            </span>
-          ))}
-        </span>
-        <Field
-          edit={edit}
-          value={inv.name}
-          onChange={(v) => onChange({ ...inv, name: v, patientId: patientList?.find((p) => p.name === v)?.id || '' })}
-          list={edit && patientList ? 'inv-patients' : undefined}
-          placeholder="Patient name"
-          aria-label="Patient name"
-          autoComplete="off"
-        />
-        {edit && patientList && (
-          <datalist id="inv-patients">
-            {patientList.map((p) => <option key={p.id} value={p.name}>{p.id} · {p.phone}</option>)}
-          </datalist>
-        )}
-      </div>
-
-      <table className="inv-table">
+      {/* Line items */}
+      <table className="zi-items">
         <thead>
           <tr>
-            <th className="c-no">Srl. No.</th>
-            <th className="c-desc">Description</th>
-            <th className="c-amt">Amount</th>
+            <th className="c-n">#</th>
+            <th className="c-d">Item &amp; Description</th>
+            <th className="c-a">Amount</th>
+            {edit && <th className="c-x screen-only" aria-label="Remove" />}
           </tr>
         </thead>
         <tbody>
-          {inv.items.map((it, i) => (
+          {shownItems.map((it, i) => (
             <tr key={i}>
-              <td className="c-no">{i + 1})</td>
-              <td className="c-desc">
-                <span className="inv-desc">
-                  <span className="inv-desc-name">{it.description}</span>
-                  <Field edit={edit} value={it.detail || ''} onChange={(v) => setItem(i, 'detail', v)} aria-label={it.description + ' details'} />
-                </span>
+              <td className="c-n">{i + 1}</td>
+              <td className="c-d">
+                <div className="zi-item">
+                  <Edit edit={edit} value={it.description} onChange={(v) => setItem(i, 'description', v)} list="zi-items-list" placeholder="Treatment or item" aria-label={`Item ${i + 1}`} spellCheck autoCapitalize="sentences" />
+                </div>
+                {(edit || it.detail) && (
+                  <div className={'zi-detail' + (it.detail ? '' : ' screen-only')}>
+                    <Edit edit={edit} value={it.detail} onChange={(v) => setItem(i, 'detail', v)} placeholder="Description (e.g. tooth 36, sitting 2)" aria-label={`Description for item ${i + 1}`} spellCheck autoCapitalize="sentences" />
+                  </div>
+                )}
               </td>
-              <td className="c-amt">
-                <Field
-                  edit={edit}
-                  className="amt"
-                  value={it.amount ?? ''}
-                  display={money(it.amount)}
-                  onChange={(v) => setItem(i, 'amount', v.replace(/[^\d.]/g, ''))}
-                  inputMode="decimal"
-                  aria-label={it.description + ' amount'}
-                />
-              </td>
+              <td className="c-a"><Edit edit={edit} value={it.rate} display={lineAmount(it).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} onChange={(v) => setItem(i, 'rate', num(v))} inputMode="decimal" placeholder="0" aria-label={`Amount for item ${i + 1}`} /></td>
+              {edit && (
+                <td className="c-x screen-only">
+                  {inv.items.length > 1 && <button type="button" className="zi-del" onClick={() => removeItem(i)} aria-label={`Remove item ${i + 1}`} title="Remove line">×</button>}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
-        <tfoot>
-          <tr>
-            <td className="c-no" />
-            <td className="c-desc inv-total-label">Total</td>
-            <td className="c-amt inv-total">{total ? '₹ ' + money(total) : ''}</td>
-          </tr>
-        </tfoot>
       </table>
+      {edit && (
+        <>
+          <button type="button" className="zi-add screen-only" onClick={addItem}>+ Add another line</button>
+          <datalist id="zi-items-list">{ITEM_SUGGESTIONS.map((x) => <option key={x} value={x} />)}</datalist>
+        </>
+      )}
+
+      {/* Words + notes on the left, totals on the right */}
+      <section className="zi-bottom">
+        <div className="zi-left">
+          <div className="zi-label">Total In Words</div>
+          <div className="zi-words">{amountInWords(t.total)}</div>
+          {(edit || inv.notes) && (
+            <>
+              <div className={'zi-label' + (inv.notes ? '' : ' screen-only')} style={{ marginTop: 14 }}>Notes</div>
+              <Edit edit={edit} input="textarea" value={inv.notes} onChange={(v) => set('notes', v)} className="zi-notes" placeholder="e.g. Thank you for visiting. Next review after 6 months." aria-label="Notes" spellCheck autoCapitalize="sentences" />
+            </>
+          )}
+        </div>
+        <table className="zi-totals">
+          <tbody>
+            {/* Discounts are no longer entered. An invoice already saved with one still
+                shows it, otherwise its lines would not add up to its total. */}
+            {t.discount > 0 && (
+              <>
+                <tr><td>Sub Total</td><td>{t.subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td></tr>
+                <tr><td>Discount</td><td><span className="zi-minus">(-)</span> {t.discount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td></tr>
+              </>
+            )}
+            <tr className="zi-total"><td>Total</td><td>{rs(t.total)}</td></tr>
+            <tr>
+              <td>Payment Made</td>
+              <td className="zi-paid">
+                <span className="zi-minus">(-)</span>{' '}
+                <Edit edit={edit} value={inv.paid} display={t.paid.toLocaleString('en-IN', { minimumFractionDigits: 2 })} onChange={(v) => set('paid', num(v))} inputMode="decimal" placeholder="0" className="zi-num" aria-label="Payment made" />
+              </td>
+            </tr>
+            <tr className="zi-balance"><td>Balance Due</td><td>{rs(t.balance)}</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <footer className="zi-foot">
+        <div className="zi-sign">
+          <div className="zi-sign-line" />
+          <div>Authorized Signature</div>
+          <div className="zi-sub">{CLINIC.doctor} ({CLINIC.degree})</div>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -134,7 +134,7 @@ function load() {
     collections: seedCollections,
     costs: seedCosts.map(({ day, due, ...c }, i) => ({ ...c, id: 'cd' + i, date: dayFrom(day), due: due == null ? '' : dayFrom(due) })),
     invoices: seedInvoices
-      .map(({ day, ...inv }, i) => ({ ...inv, no: i + 1, id: 'INV-' + String(i + 1).padStart(5, '0'), date: dayFrom(day), total: inv.items.reduce((s, it) => s + it.amount, 0) }))
+      .map(({ day, ...inv }, i) => ({ ...inv, no: i + 1, id: 'INV-' + String(i + 1).padStart(5, '0'), date: dayFrom(day), items: inv.items.map((it) => ({ ...it, amount: it.qty * it.rate })), subtotal: inv.items.reduce((s, it) => s + it.qty * it.rate, 0), total: inv.items.reduce((s, it) => s + it.qty * it.rate, 0) - (inv.discount || 0) }))
       .reverse(),
     nextInvoice: seedInvoices.length,
     nextId: 134,
@@ -435,7 +435,7 @@ export async function deleteCost(type, id) {
 }
 
 // ---------- Invoices ----------
-// inv = { date, title, name, patientId, items: [{ description, detail, amount }] }
+// inv = { date, title, name, patientId, items: [{ description, detail, qty, rate }], discount, paid, mode, notes }
 const invTotal = (items) => items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
 
 export async function getInvoices(patientId) {
@@ -461,14 +461,18 @@ export async function saveInvoice(inv) {
       ? api('/invoices/' + encodeURIComponent(inv.id), { method: 'PATCH', body: inv })
       : api('/invoices', { method: 'POST', body: inv });
   }
+  const { invoiceTotals, lineAmount } = await import('./invoice.js');
   const db = load();
   db.invoices = db.invoices || [];
-  const items = inv.items.filter((it) => it.description).map((it) => ({ ...it, amount: Number(it.amount) || 0 }));
-  if (!items.some((it) => it.amount > 0)) {
-    report('Enter at least one amount');
-    throw new Error('Enter at least one amount');
+  const items = inv.items
+    .filter((it) => it.description && lineAmount(it) > 0)
+    .map((it) => ({ ...it, qty: Number(it.qty) || 0, rate: Number(it.rate) || 0, amount: lineAmount(it) }));
+  if (!items.length) {
+    report('Add at least one item with an amount');
+    throw new Error('Add at least one item with an amount');
   }
-  const data = { ...inv, items, total: invTotal(items), date: inv.date || today() };
+  const t = invoiceTotals({ ...inv, items });
+  const data = { ...inv, items, subtotal: t.subtotal, discount: t.discount, total: t.total, paid: t.paid, date: inv.date || today() };
   let saved;
   if (inv.id) {
     const i = db.invoices.findIndex((x) => x.id === inv.id);

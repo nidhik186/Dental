@@ -96,10 +96,19 @@ const invoiceSchema = new mongoose.Schema(
         _id: false,
         description: { type: String, required: true, maxlength: 200 },
         detail: { type: String, default: '', maxlength: 300 },
+        qty: { type: Number, default: 1, min: 0 },
+        rate: { type: Number, default: 0, min: 0 },
         amount: { type: Number, default: 0, min: 0 },
       },
     ],
+    subtotal: { type: Number },
+    discount: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
+    // Money received against this invoice. Missing on invoices made before this
+    // field existed: those were receipts for payments, so they count as paid.
+    paid: { type: Number },
+    mode: { type: String, default: '' },
+    notes: { type: String, default: '' },
   },
   { timestamps: true, toJSON: clean }
 );

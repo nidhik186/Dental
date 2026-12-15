@@ -310,22 +310,40 @@ api.delete('/costs/:type/:id', wrap(async (req, res) => {
 const TITLES = ['Mr.', 'Mrs.', 'Miss', 'Ms.', 'Master', 'Baby'];
 
 // Cleans the invoice fields the client may set. Returns { error } or the data.
+// Lines: { description, detail, qty, rate } -> amount = qty x rate.
+// Older invoices sent only { description, detail, amount }: read as qty 1.
+const money2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 function invoiceData(b = {}) {
   const name = String(b.name || '').trim().slice(0, 200);
   if (!name) return { error: 'Enter the patient’s name' };
-  const items = (Array.isArray(b.items) ? b.items : []).slice(0, 30).map((it) => ({
-    description: String(it?.description || '').trim().slice(0, 200),
-    detail: String(it?.detail || '').trim().slice(0, 300),
-    amount: Math.max(0, Math.round((Number(it?.amount) || 0) * 100) / 100),
-  })).filter((it) => it.description);
-  if (!items.some((it) => it.amount > 0)) return { error: 'Enter at least one amount' };
+  const items = (Array.isArray(b.items) ? b.items : []).slice(0, 40).map((it) => {
+    const hasRate = it?.rate !== undefined && it?.rate !== '';
+    const qty = hasRate ? Math.min(999, Math.max(0, Number(it?.qty) || 0)) : 1;
+    const rate = money2(hasRate ? it.rate : it?.amount);
+    return {
+      description: String(it?.description || '').trim().slice(0, 200),
+      detail: String(it?.detail || '').trim().slice(0, 300),
+      qty,
+      rate: Math.max(0, rate),
+      amount: Math.max(0, money2(qty * rate)),
+    };
+  }).filter((it) => it.description && it.amount > 0);
+  if (!items.length) return { error: 'Add at least one item with an amount' };
+  const subtotal = money2(items.reduce((s, it) => s + it.amount, 0));
+  const discount = Math.min(subtotal, Math.max(0, money2(b.discount)));
+  const total = money2(subtotal - discount);
   return {
     name,
     title: TITLES.includes(b.title) ? b.title : 'Mr.',
     patientId: String(b.patientId || '').slice(0, 40),
     date: isDate(b.date) ? b.date : localDate(),
     items,
-    total: Math.round(items.reduce((s, it) => s + it.amount, 0) * 100) / 100,
+    subtotal,
+    discount,
+    total,
+    paid: Math.min(total, Math.max(0, money2(b.paid))),
+    mode: PAY_MODES.includes(b.mode) ? b.mode : '',
+    notes: String(b.notes ?? '').slice(0, 600),
   };
 }
 

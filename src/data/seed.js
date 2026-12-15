@@ -185,7 +185,7 @@ export const seedCosts = [
 ];
 
 export const seedInvoices = [
-  { day: -2, title: 'Mr.', name: 'Vikram Singh', patientId: 'PT-00077', items: [{ description: 'Prosthetic Treatment', detail: 'Crown preparation 36', amount: 6000 }] },
-  { day: -1, title: 'Mrs.', name: 'Ananya Sharma', patientId: 'PT-00124', items: [{ description: 'Consultation', detail: '', amount: 500 }, { description: 'Root Canal', detail: 'Sitting 1 · 46', amount: 4500 }] },
-  { day: -1, title: 'Mrs.', name: 'Kavita Rao', patientId: 'PT-00089', items: [{ description: 'Gum Treatment', detail: 'Scaling & polishing', amount: 1500 }] },
+  { day: -2, title: 'Mr.', name: 'Vikram Singh', patientId: 'PT-00077', items: [{ description: 'Prosthetic Treatment', detail: 'Crown preparation 36', qty: 1, rate: 6000 }], paid: 4500, mode: 'UPI' },
+  { day: -1, title: 'Mrs.', name: 'Ananya Sharma', patientId: 'PT-00124', items: [{ description: 'Consultation', detail: '', qty: 1, rate: 500 }, { description: 'Root Canal', detail: 'Sitting 1 · 46', qty: 1, rate: 4500 }], discount: 500, paid: 4500, mode: 'Cash' },
+  { day: -1, title: 'Mrs.', name: 'Kavita Rao', patientId: 'PT-00089', items: [{ description: 'Gum Treatment', detail: 'Scaling & polishing', qty: 1, rate: 1500 }], paid: 0 },
 ];

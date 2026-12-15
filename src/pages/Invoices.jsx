@@ -3,22 +3,44 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Card, CountUp, Icon, TiltCard, useToast } from '../components/ui.jsx';
 import InvoicePaper, { fmtDMY, money } from '../components/InvoicePaper.jsx';
-import { INVOICE_ITEMS } from '../config.js';
 import { deleteInvoice, getInvoice, getInvoices, getPatient, getPatients, saveInvoice, today } from '../data/store.js';
+import { invoiceMessage, waUrl } from '../data/whatsapp.js';
+import { invoiceStatus, invoiceTotals, lineAmount, normalizeInvoice } from '../data/invoice.js';
 
 const blank = () => ({
   date: today(),
   title: 'Mr.',
   name: '',
   patientId: '',
-  items: INVOICE_ITEMS.map((description) => ({ description, detail: '', amount: '' })),
+  items: [{ description: '', detail: '', qty: 1, rate: '' }],
+  discount: '',
+  paid: '',
+  mode: '',
+  notes: 'Thank you for choosing our clinic.',
 });
 
-// Older/other invoices keep their own lines; make sure the 8 printed lines are there.
-function withAllLines(inv) {
-  const items = INVOICE_ITEMS.map((d) => inv.items.find((it) => it.description === d) || { description: d, detail: '', amount: '' });
-  const extra = inv.items.filter((it) => !INVOICE_ITEMS.includes(it.description));
-  return { ...inv, items: [...items, ...extra] };
+// A saved invoice, ready to edit (always at least one line to type into).
+function forEditing(inv) {
+  const n = normalizeInvoice(inv);
+  return { ...n, items: n.items.length ? n.items : blank().items };
+}
+const STATUS_CLASS = { Paid: 'b-done', 'Partly paid': 'b-wait', Due: 'b-noshow' };
+
+// Opens WhatsApp with the invoice details typed in.
+function WhatsAppButton({ inv, patients, label = 'WhatsApp' }) {
+  const phone = patients.find((p) => p.id === inv.patientId)?.phone;
+  return (
+    <a
+      className="btn wa-btn"
+      href={waUrl(phone, invoiceMessage(inv))}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      title={phone ? `Opens WhatsApp to ${phone} with the invoice details` : 'No phone number on record: WhatsApp will ask who to send it to'}
+    >
+      {label}
+    </a>
+  );
 }
 
 // ---------- List: /invoices ----------
@@ -26,8 +48,10 @@ export function InvoiceList() {
   const nav = useNavigate();
   const [list, setList] = useState(null);
   const [q, setQ] = useState('');
+  const [patients, setPatients] = useState([]);
 
   useEffect(() => {
+    getPatients().then(setPatients).catch(() => {});
     getInvoices().then(setList).catch(() => setList([]));
   }, []);
 
@@ -82,7 +106,9 @@ export function InvoiceList() {
                   <th>Date</th>
                   <th>Patient</th>
                   <th>Treatment</th>
+                  <th>Status</th>
                   <th className="right">Amount</th>
+                  <th aria-label="Send" />
                 </tr>
               </thead>
               <tbody>
@@ -95,8 +121,13 @@ export function InvoiceList() {
                         <div className="pname">{i.title} {i.name}</div>
                         {i.patientId && <div className="pid">{i.patientId}</div>}
                       </td>
-                      <td className="muted small c-treat">{i.items.filter((it) => Number(it.amount) > 0).map((it) => it.description).join(', ')}</td>
-                      <td className="right c-amt" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>₹{money(i.total) || 0}</td>
+                      <td className="muted small c-treat">{normalizeInvoice(i).items.map((it) => it.description).join(', ')}</td>
+                      <td className="c-stat"><span className={'badge ' + STATUS_CLASS[invoiceStatus(i)]}>{invoiceStatus(i)}</span></td>
+                      <td className="right c-amt" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        ₹{money(i.total) || 0}
+                        {invoiceStatus(i) !== 'Paid' && <div className="small red" style={{ fontWeight: 600 }}>due ₹{money(invoiceTotals(normalizeInvoice(i)).balance)}</div>}
+                      </td>
+                      <td className="c-wa right"><WhatsAppButton inv={i} patients={patients} /></td>
                     </motion.tr>
                   ))}
                 </AnimatePresence>
@@ -109,7 +140,7 @@ export function InvoiceList() {
   );
 }
 
-// Scales the A5 paper down on screens narrower than the paper (phones).
+// Scales the A4 paper down on screens narrower than the paper (phones, small laptops).
 function FitStage({ children }) {
   const ref = useRef(null);
   const [zoom, setZoom] = useState(1);
@@ -153,7 +184,7 @@ export function InvoiceEditor() {
 
   useEffect(() => {
     if (id) {
-      getInvoice(id).then((x) => (x ? setInv(withAllLines(x)) : setMissing(true)));
+      getInvoice(id).then((x) => (x ? setInv(forEditing(x)) : setMissing(true)));
     } else {
       const pid = fromPatient;
       const fresh = blank();
@@ -173,14 +204,14 @@ export function InvoiceEditor() {
       toast('Enter the patient’s name');
       return null;
     }
-    if (!inv.items.some((it) => Number(it.amount) > 0)) {
-      toast('Enter at least one amount');
+    if (!inv.items.some((it) => it.description.trim() && lineAmount(it) > 0)) {
+      toast('Add at least one item with an amount');
       return null;
     }
     setBusy(true);
     try {
       const saved = await saveInvoice(inv);
-      setInv(withAllLines(saved));
+      setInv(forEditing(saved));
       setDirty(false);
       if (!id) nav('/invoices/' + saved.id, { replace: true });
       return saved;
@@ -231,13 +262,15 @@ export function InvoiceEditor() {
         <div className="row inv-actions" style={{ flexWrap: 'wrap' }}>
           {inv.id && <button className="btn" onClick={remove}>Delete</button>}
           <button className="btn" onClick={save} disabled={busy || (inv.id && !dirty)}>{busy ? 'Saving…' : inv.id && !dirty ? 'Saved' : 'Save'}</button>
+          {inv.id && !dirty && <WhatsAppButton inv={inv} patients={patients} />}
+          {inv.id && dirty && <button className="btn" disabled title="Save your changes first, then send">WhatsApp</button>}
           <motion.button className="btn btn-primary" whileHover={{ y: -2 }} onClick={print} disabled={busy}>
             <Icon name="file" size={16} /> {inv.id && !dirty ? 'Print / PDF' : 'Save & print'}
           </motion.button>
         </div>
       </div>
       <p className="muted small no-print" style={{ marginTop: -14, marginBottom: 18 }}>
-        Type straight onto the invoice. Pick the name from the list to link it to the patient’s record. Only lines with an amount matter.
+        Type straight onto the invoice. Pick the patient from the list to link it to their record. Add as many lines as you need; empty lines are left out when saved.
       </p>
       <FitStage>
         <InvoicePaper inv={inv} onChange={change} patientList={patients} />
